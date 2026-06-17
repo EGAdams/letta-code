@@ -17,7 +17,7 @@ import urllib.request
 import urllib.error
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs, quote
+from urllib.parse import urlparse, parse_qs, quote, unquote
 
 from voice.pipeline import build_pipeline, handle_voice_upload
 
@@ -303,24 +303,205 @@ def recategorize_expense(date_str, signed_amount, vendor_key, reporting_category
     }
 
 
+# ── ROL Finance: open the stored receipt for a Verified-Transactions row ──────
+# The "View Receipt" button in the category-picker dialog POSTs to
+# /api/receipt-lookup; we match the same expenses row recategorize_expense does,
+# read its receipt_url, resolve it to a file on disk, and return a dashboard URL
+# (served by the /rol_finances_receipts/ GET route) that the dialog window.open()s.
+READABLE_DOCS_BASE = os.path.expanduser('~/rol_finances/readable_documents')
+RECEIPTS_SUBTREE = os.path.join(READABLE_DOCS_BASE, 'receipts')
+ROL_FINANCES_RECEIPTS_URL_PREFIX = '/rol_finances_receipts'
+
+# Receipt files are named <vendor>_MM_DD_YY_<dollars>_<cents>.<ext> and filed under
+# readable_documents/receipts/** (the tree is kept in sync across the Win11 box and
+# mom's machine, so it is fully present locally). The (date, amount) embedded in the
+# filename is a far more reliable link to a Verified-Transactions row than the DB's
+# receipt_url string (which often differs by extension or vendor spelling). We index
+# the tree by that key (cached briefly); both /api/receipt-lookup and the row-marker
+# endpoint /api/receipts-present resolve receipts through it.
+_RECEIPT_INDEX_CACHE = {'ts': 0.0, 'by_da': None, 'by_stem': None}
+_RECEIPT_INDEX_TTL = 300
+
+
+def _build_receipt_index():
+    import re as _re
+    name_re = _re.compile(r'_(\d{2})_(\d{2})_(\d{2})_(\d+)_(\d{2})\.[A-Za-z0-9]+$')
+    by_da, by_stem = {}, {}
+    for root, _dirs, files in os.walk(RECEIPTS_SUBTREE):
+        for fn in files:
+            fp = os.path.join(root, fn)
+            by_stem.setdefault(os.path.splitext(fn)[0].lower(), []).append(fp)
+            m = name_re.search(fn)
+            if m:
+                mm, dd, yy, dol, cents = m.groups()
+                key = ('20%s-%s-%s' % (yy, mm, dd), '%s.%s' % (dol, cents))
+                by_da.setdefault(key, []).append(fp)
+    return by_da, by_stem
+
+
+def _receipt_index():
+    now = time.time()
+    if (_RECEIPT_INDEX_CACHE['by_da'] is None
+            or now - _RECEIPT_INDEX_CACHE['ts'] > _RECEIPT_INDEX_TTL):
+        by_da, by_stem = _build_receipt_index()
+        _RECEIPT_INDEX_CACHE.update(ts=now, by_da=by_da, by_stem=by_stem)
+    return _RECEIPT_INDEX_CACHE['by_da'], _RECEIPT_INDEX_CACHE['by_stem']
+
+
+def _norm_amount(signed_amount):
+    from decimal import Decimal, InvalidOperation
+    raw = str(signed_amount or '').replace('$', '').replace(',', '').strip()
+    try:
+        return str(abs(Decimal(raw)))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _resolve_receipt_path(date_str, amount_str, receipt_url=None):
+    """Find a receipt file for a row. Order: (date, amount) filename match -> receipt_url
+    exact path -> receipt_url stem (any extension) -> receipt_url basename anywhere.
+    Returns an absolute path under READABLE_DOCS_BASE, or None."""
+    import glob as _glob
+    by_da, by_stem = _receipt_index()
+    if date_str and amount_str:
+        hits = by_da.get((date_str, amount_str))
+        if hits:
+            return hits[0]
+    ru = (receipt_url or '').strip().lstrip('/')
+    if ru:
+        base = os.path.abspath(READABLE_DOCS_BASE)
+        direct = os.path.abspath(os.path.join(base, ru))
+        if os.path.commonpath([direct, base]) == base and os.path.isfile(direct):
+            return direct
+        stem = os.path.splitext(os.path.basename(ru))[0].lower()
+        if stem in by_stem:
+            return by_stem[stem][0]
+        g = _glob.glob(os.path.join(RECEIPTS_SUBTREE, '**', os.path.basename(ru)),
+                       recursive=True)
+        if g:
+            return g[0]
+    return None
+
+
+def _receipt_url_for_path(fp):
+    rel = os.path.relpath(fp, os.path.abspath(READABLE_DOCS_BASE))
+    return ROL_FINANCES_RECEIPTS_URL_PREFIX + '/' + '/'.join(
+        quote(part) for part in rel.split(os.sep))
+
+
+def _expense_receipt_url(cur, date_str, amount_str, vendor_key, description):
+    """DB receipt_url for the expense matching a row (same disambiguation as
+    recategorize_expense). Returns the receipt_url string, '' if blank, None if no row."""
+    cur.execute(
+        "SELECT id, id_light, description, receipt_url "
+        "FROM expenses WHERE expense_date=%s AND amount=%s",
+        (date_str, amount_str),
+    )
+    rows = cur.fetchall()
+    if not rows:
+        return None
+    if len(rows) == 1:
+        chosen = rows[0]
+    else:
+        chosen = None
+        vk = (vendor_key or '').strip()
+        for r in rows:
+            vp = _vendor_prefix(r.get('id_light'))
+            if vk and vp and (vk.startswith(vp) or vp.startswith(vk)):
+                chosen = r
+                break
+        if chosen is None and description:
+            for r in rows:
+                if (r.get('description') or '').strip() == description.strip():
+                    chosen = r
+                    break
+        if chosen is None:
+            chosen = rows[0]
+    return (chosen.get('receipt_url') or '').strip()
+
+
+def lookup_receipt(date_str, signed_amount, vendor_key, description=''):
+    """Find + return a dashboard-servable URL for the receipt of one row."""
+    amt = _norm_amount(signed_amount)
+    if amt is None:
+        return {'ok': False, 'error': f'Bad amount: {signed_amount!r}'}
+    fp = _resolve_receipt_path(date_str, amt, None)
+    if not fp:
+        try:
+            with _rol_get_connection() as cnx:
+                with cnx.cursor() as cur:
+                    ru = _expense_receipt_url(cur, date_str, amt, vendor_key, description)
+        except Exception as e:
+            return {'ok': False, 'error': f'DB error: {e}'}
+        if ru is None:
+            return {'ok': False,
+                    'error': 'No matching expense in DB for that date/amount (bank-only row).'}
+        if not ru:
+            return {'ok': False, 'error': 'No receipt on file for this expense.'}
+        fp = _resolve_receipt_path(date_str, amt, ru)
+        if not fp:
+            return {'ok': False,
+                    'error': f'Receipt recorded ({ru}) but the file was not found on disk.'}
+    return {'ok': True, 'receipt_url': _receipt_url_for_path(fp)}
+
+
+def receipts_present(rows):
+    """Given [{date, signed_amount, vendor_key, description}, ...] return
+    {'ok': True, 'present': [bool, ...]} -- True where a receipt file resolves for the
+    row. Drives the red 'has a receipt' corner marker. One FS index + one DB read total."""
+    by_da, _by_stem = _receipt_index()
+    url_map = {}
+    try:
+        with _rol_get_connection() as cnx:
+            with cnx.cursor() as cur:
+                cur.execute("SELECT expense_date, amount, receipt_url FROM expenses "
+                            "WHERE receipt_url IS NOT NULL AND receipt_url<>''")
+                for r in cur.fetchall():
+                    key = (str(r['expense_date']), str(r['amount']))
+                    if key not in url_map:
+                        url_map[key] = (r['receipt_url'] or '').strip()
+    except Exception:
+        url_map = {}
+    out = []
+    for row in rows or []:
+        amt = _norm_amount(row.get('signed_amount'))
+        date_str = (row.get('date') or '').strip()
+        present = False
+        if amt is not None:
+            if date_str and (date_str, amt) in by_da:
+                present = True
+            else:
+                ru = url_map.get((date_str, amt), '')
+                if ru and _resolve_receipt_path(date_str, amt, ru):
+                    present = True
+        out.append(present)
+    return {'ok': True, 'present': out}
+
+
 # Letta API base URL — override with LETTA_BASE_URL env var
 LETTA_BASE_URL = os.environ.get('LETTA_BASE_URL', 'http://100.80.49.10:8283').rstrip('/')
 
 # Agents that are wired to the Letta API automatically.
 # Add any new Letta agent here: { 'name': '...', 'id': '<real-letta-agent-id>' }
 # Set 'id' to None to auto-discover by name from the Letta agent list.
+_MINION_TOOLS = ['executor_run']
+# relay_message_to_chatgpt is Mazda's custom delegation tool (sends to minion fleet).
+# send_message_to_agent_and_wait_for_reply is a Letta built-in that doesn't appear
+# in /v1/agents/{id}/tools, so we check the custom wrapper instead.
+_MAZDA_TOOLS  = ['send_message_to_agent_and_wait_for_reply']
+
 LETTA_AGENTS = [
     {'name': 'Scissari', 'id': 'agent-5955b0c2-7922-4ffe-9e43-b116053b80fa'},
     {'name': 'Frita',    'id': 'agent-881a883f-edd0-4963-bf67-6ef178b8f018'},
     {'name': 'Hailey',   'id': 'agent-2b4f760c-e22a-4b6a-9c8d-0ace7b9bac03'},
     {'name': 'Cesare',   'id': None},
     {'name': 'Jeri',     'id': None},
-    {'name': 'Mazda',    'id': None},
-    {'name': 'Mazda Router', 'id': 'agent-bc561f63-a5bd-4192-806e-58d92593da2b'},
-    {'name': 'Mazda Parser', 'id': 'agent-a5063757-46c7-4054-a07d-2b1263db43a8'},
-    {'name': 'Mazda Vendor Identity', 'id': 'agent-acd624ac-17f2-4a74-aa34-78036cac4d66'},
-    {'name': 'Mazda Receipt Linker', 'id': 'agent-9a14f800-d848-4914-bfd4-53ab62bc177b'},
-    {'name': 'Mazda Categorization', 'id': 'agent-c429ff25-c8af-4f1a-a6f1-6d48307e2874'},
+    {'name': 'Mazda',    'id': 'agent-070c201a-8d6d-49ba-a5fd-1489884b3b45', 'required_tools': _MAZDA_TOOLS},
+    {'name': 'Mazda Router',           'id': 'agent-81874131-77b8-4645-8d5f-c0bf20c1ed89', 'required_tools': _MINION_TOOLS},
+    {'name': 'Mazda Parser',           'id': 'agent-c414cb08-8bb5-4002-8d67-2ad0fbce4f06', 'required_tools': _MINION_TOOLS},
+    {'name': 'Mazda Vendor Identity',  'id': 'agent-c1fa4bb4-93a8-4b54-bd54-18fdaa4c0cd6', 'required_tools': _MINION_TOOLS},
+    {'name': 'Mazda Receipt Linker',   'id': 'agent-bfffa859-98bf-4bec-af3e-231b552fec93', 'required_tools': _MINION_TOOLS},
+    {'name': 'Mazda Categorization',   'id': 'agent-c4c9864c-9046-41b8-b0e3-f97698307567', 'required_tools': _MINION_TOOLS},
 ]
 
 # Cache of name→id resolved from the Letta API
@@ -1546,6 +1727,100 @@ def agent_activity_status():
         return results
 
 
+# ── Agent health checks ───────────────────────────────────────────────────────
+
+_agent_health_cache = {'value': None, 'ts': 0.0}
+_agent_health_cache_lock = threading.Lock()
+AGENT_HEALTH_CACHE_TTL = 60  # seconds; heavier than activity poll (fetches tool lists)
+
+# Functional send errors: {agent_id: {'text': '...', 'ts': float}}
+# Set when /api/test returns an error reply; cleared on next success.
+# Persists across the 5s activity poll so the tab stays red until fixed.
+_agent_send_errors: dict = {}
+_agent_send_errors_lock = threading.Lock()
+
+
+def record_agent_send_error(agent_id: str, error_text: str) -> None:
+    with _agent_send_errors_lock:
+        _agent_send_errors[agent_id] = {'text': error_text, 'ts': time.time()}
+    # Invalidate health cache so next poll picks up the new error immediately.
+    with _agent_health_cache_lock:
+        _agent_health_cache['value'] = None
+
+
+def clear_agent_send_error(agent_id: str) -> None:
+    with _agent_send_errors_lock:
+        _agent_send_errors.pop(agent_id, None)
+    with _agent_health_cache_lock:
+        _agent_health_cache['value'] = None
+
+
+def agent_health_check(cfg, timeout=15):
+    """Check if an agent is structurally healthy: ID resolvable + required tools attached.
+    Also checks _agent_send_errors for functional failures recorded by /api/test.
+
+    Returns {ok, text, name} — ok=False turns the agent's tab red in the dashboard.
+    Uses a longer timeout than letta_get's default (6s) because the /tools endpoint
+    returns verbose JSON for agents with many tools over the DERP relay."""
+    name = cfg.get('name', '?')
+    real_id = get_letta_id(cfg)
+    if not real_id:
+        return {'ok': False, 'text': f'{name}: agent not found in Letta', 'name': name}
+
+    # Functional failure recorded by a recent /api/test call?
+    with _agent_send_errors_lock:
+        send_err = _agent_send_errors.get(real_id)
+    if send_err:
+        return {'ok': False,
+                'text': f'{name}: last send failed — {send_err["text"][:80]}',
+                'name': name}
+
+    required = cfg.get('required_tools', [])
+    if not required:
+        return {'ok': True, 'text': f'{name}: agent found', 'name': name}
+
+    tools_data = letta_get(f'/v1/agents/{real_id}/tools', timeout=timeout)
+    if tools_data is None:
+        return {'ok': False, 'text': f'{name}: could not fetch tool list from Letta', 'name': name}
+
+    tool_names = {t.get('name') for t in (tools_data if isinstance(tools_data, list) else [])}
+    missing = [t for t in required if t not in tool_names]
+    if missing:
+        return {'ok': False,
+                'text': f'{name}: missing required tools: {", ".join(missing)}',
+                'name': name}
+    return {'ok': True,
+            'text': f'{name}: {", ".join(required)} present',
+            'name': name}
+
+
+def agent_health_status():
+    """Return {agent_id: {ok, text, name}} for every agent that declares required_tools.
+
+    Fetches tool lists via the Letta API (one request per agent with required_tools);
+    results cached for AGENT_HEALTH_CACHE_TTL seconds."""
+    with _agent_health_cache_lock:
+        now_ts = time.time()
+        cached = _agent_health_cache.get('value')
+        if cached is not None and now_ts - _agent_health_cache.get('ts', 0.0) < AGENT_HEALTH_CACHE_TTL:
+            return cached
+
+        checked = [cfg for cfg in LETTA_AGENTS if cfg.get('required_tools')]
+        results = {}
+        with ThreadPoolExecutor(max_workers=max(1, len(checked))) as pool:
+            for result in pool.map(lambda c: agent_health_check(c, timeout=15), checked):
+                name = result['name']
+                # Find the agent's real ID to use as the map key
+                cfg = next((c for c in checked if c['name'] == name), None)
+                if cfg:
+                    real_id = get_letta_id(cfg) or f'unknown-{name.lower()}'
+                    results[real_id] = result
+
+        _agent_health_cache['value'] = results
+        _agent_health_cache['ts'] = time.time()
+        return results
+
+
 def build_agent_list(force_refresh=False):
     """Return the agent list for /api/agents, combining Letta agents + Claude."""
     now = time.time()
@@ -1603,6 +1878,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == '/api/agent-activity':
             return self.json_response(agent_activity_status())
+
+        if path == '/api/agent-health':
+            return self.json_response(agent_health_status())
 
         if path == '/api/agent-card':
             agent = next((a for a in build_agent_list()
@@ -1761,6 +2039,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
 
+        if path.startswith(ROL_FINANCES_RECEIPTS_URL_PREFIX + '/'):
+            rel = unquote(path[len(ROL_FINANCES_RECEIPTS_URL_PREFIX) + 1:])
+            base = os.path.abspath(READABLE_DOCS_BASE)
+            fp = os.path.abspath(os.path.join(base, rel))
+            if os.path.commonpath([fp, base]) == base and os.path.isfile(fp):
+                ext = fp.rsplit('.', 1)[-1].lower()
+                ctype = {
+                    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png',
+                    'gif': 'image/gif', 'webp': 'image/webp', 'pdf': 'application/pdf',
+                }.get(ext, 'application/octet-stream')
+                return self.serve_file(fp, ctype)
+            self.send_error(404)
+            return
+
         if path.startswith('/'):
             rel = path.lstrip('/')
             for base in (HERE, REPO_ROOT):
@@ -1888,9 +2180,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                                 mtype = m.get('message_type')
                                 if mtype in ('tool_call_message', 'tool_return_message', 'reasoning_message'):
                                     replies.append({'type': mtype, 'text': _msg_text(m)})
+                        clear_agent_send_error(lid)
                         return self.json_response({'replies': replies or [{'type': 'assistant_message', 'text': '(no reply)'}]})
                     except Exception as e:
-                        return self.json_response({'replies': [{'type': 'error', 'text': str(e)}]})
+                        err_text = str(e)
+                        record_agent_send_error(lid, err_text)
+                        return self.json_response({'replies': [{'type': 'error', 'text': err_text}]})
                 return self.json_response({'replies': [{'type': 'assistant_message', 'text': f'[stub] {agent_id} got: {text}'}]})
             except json.JSONDecodeError:
                 return self.error_response('Invalid JSON', 400)
@@ -1908,6 +2203,25 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 data.get('description', ''),
                 data.get('report_path', ''),
             ))
+
+        if path == '/api/receipt-lookup':
+            try:
+                data = json.loads(body)
+            except json.JSONDecodeError:
+                return self.error_response('Invalid JSON', 400)
+            return self.json_response(lookup_receipt(
+                data.get('date', ''),
+                data.get('signed_amount', ''),
+                data.get('vendor_key', ''),
+                data.get('description', ''),
+            ))
+
+        if path == '/api/receipts-present':
+            try:
+                data = json.loads(body)
+            except json.JSONDecodeError:
+                return self.error_response('Invalid JSON', 400)
+            return self.json_response(receipts_present(data.get('rows', [])))
 
         self.send_error(404)
 
