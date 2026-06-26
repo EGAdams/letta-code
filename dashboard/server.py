@@ -104,6 +104,7 @@ ROL_FINANCE_REPORTS = [
     {'key': 'jetblue-pdf2',      'label': 'Jet Blue PDF 2',     'dir': 'jet_blue_january_february_01_27_to_02_25_25'},
     {'key': 'platinum-year',     'label': 'Platinum Year',      'dir': 'platinum_business_credit_card_for_the_year'},
     {'key': 'diners-club-0587',  'label': 'Diners Club 0587',   'dir': 'diners_club__january_25_statements-MONTHLY-0587'},
+    {'key': 'diners-0587-year',  'label': 'Diners 0587 Year',   'dir': 'diners_0587_whole_year_2025'},
 ]
 
 # ── ROL Finance: recategorize a Verified-Transactions row ─────────────────
@@ -282,12 +283,17 @@ def _update_report_row_color(report_path, vendor_key, date_str, amount_str, new_
                 return m.group(0)
             if require_amount and a and ('>%s<' % a) not in inner:
                 return m.group(0)
-            new_open = _re.sub(r'\bcat-[a-z0-9-]+\b', new_cls, open_tag, count=1)
-            if new_open == open_tag:  # row had no cat-* class yet
-                if 'class="' in new_open:
-                    new_open = new_open.replace('class="', 'class="%s ' % new_cls, 1)
-                else:
-                    new_open = ' class="%s"%s' % (new_cls, new_open)
+            # Replace ALL cat-* classes in the class attribute so re-categorizing
+            # a row doesn't leave stale old classes behind (or double-add when the
+            # same category is picked twice).
+            def _swap_cls(cm):
+                parts = [p for p in cm.group(1).split()
+                         if not _re.match(r'^cat-[a-z0-9-]+$', p)]
+                return 'class="%s"' % ' '.join([new_cls] + parts)
+            has_class_attr = 'class="' in open_tag
+            new_open = _re.sub(r'class="([^"]*)"', _swap_cls, open_tag, count=1)
+            if not has_class_attr:  # row had no class attribute at all
+                new_open = open_tag + ' class="%s"' % new_cls
             state['done'] = True
             return '<tr%s>%s</tr>' % (new_open, inner)
 
@@ -341,15 +347,44 @@ def recategorize_expense(date_str, signed_amount, vendor_key, reporting_category
     try:
         with _rol_get_connection() as cnx:
             with cnx.cursor() as cur:
-                cur.execute(
-                    "SELECT id, id_light, description, category_id "
-                    "FROM expenses WHERE expense_date=%s AND amount=%s",
-                    (date_str, str(amt)),
-                )
-                rows = cur.fetchall()
+                def _find_expense(d):
+                    cur.execute(
+                        "SELECT id, id_light, description, category_id "
+                        "FROM expenses WHERE expense_date=%s AND amount=%s",
+                        (d, str(amt)),
+                    )
+                    return cur.fetchall()
+
+                rows = _find_expense(date_str)
+                # Credit-card posting dates are often 1-3 days after the purchase
+                # date stored in the DB. Try nearby dates when exact lookup fails.
                 if not rows:
-                    return {'ok': False,
-                            'error': 'No matching expense in DB for that date/amount (bank-only row).'}
+                    try:
+                        base = datetime.strptime(date_str, '%Y-%m-%d').date()
+                        for delta in (-1, 1, -2, 2, -3, 3):
+                            alt = (base + timedelta(days=delta)).isoformat()
+                            rows = _find_expense(alt)
+                            if rows:
+                                break
+                    except (ValueError, AttributeError):
+                        pass
+                if not rows:
+                    # Transaction not in DB (e.g. annual summary never imported).
+                    # Still persist the color in the HTML file so the pick survives
+                    # a page refresh, and return ok so the dialog closes cleanly.
+                    file_updated = False
+                    if report_path and report_path != RECEIPT_ONLY_REPORT_PATH:
+                        try:
+                            new_cls = REPORTING_CATEGORY_CLASS.get(reporting_category)
+                            if new_cls:
+                                file_updated = _update_report_row_color(
+                                    report_path, vendor_key, date_str,
+                                    signed_amount, new_cls)
+                        except Exception:
+                            pass
+                    return {'ok': True, 'expense_id': None,
+                            'file_updated': file_updated,
+                            'warning': 'Transaction not in DB — color saved to report only.'}
 
                 if len(rows) == 1:
                     chosen = rows[0]
@@ -1024,11 +1059,23 @@ def lookup_receipt(date_str, signed_amount, vendor_key, description='', report_p
     if amt is None:
         return {'ok': False, 'error': f'Bad amount: {signed_amount!r}'}
     chosen = None
+    resolve_date = date_str
     try:
         with _rol_get_connection() as cnx:
             with cnx.cursor() as cur:
-                chosen = _matching_expense(
-                    cur, date_str, amt, vendor_key, description)
+                chosen = _matching_expense(cur, date_str, amt, vendor_key, description)
+                if chosen is None and date_str:
+                    try:
+                        base = datetime.strptime(date_str, '%Y-%m-%d').date()
+                        for delta in (-1, 1, -2, 2, -3, 3):
+                            alt = (base + timedelta(days=delta)).isoformat()
+                            c = _matching_expense(cur, alt, amt, vendor_key, description)
+                            if c:
+                                chosen = c
+                                resolve_date = alt
+                                break
+                    except (ValueError, AttributeError):
+                        pass
     except Exception as e:
         return {'ok': False, 'error': f'DB error: {e}'}
 
@@ -1046,7 +1093,7 @@ def lookup_receipt(date_str, signed_amount, vendor_key, description='', report_p
     ru = (chosen.get('receipt_url') or '').strip()
     if not ru:
         return dict(metadata, ok=False, error='No receipt on file for this expense.')
-    fp = _resolve_expense_receipt_path(date_str, amt, ru)
+    fp = _resolve_expense_receipt_path(resolve_date, amt, ru)
     if not fp:
         return dict(metadata, ok=False,
                     error=f'Receipt recorded ({ru}) but the file was not found on disk.')
@@ -1102,13 +1149,30 @@ def receipts_present(rows):
         date_str = (row.get('date') or '').strip()
         present = False
         if amt is not None:
+            vk = row.get('vendor_key', '')
+            desc = row.get('description', '')
             chosen = _select_matching_expense(
-                expense_map.get((date_str, amt), []),
-                row.get('vendor_key', ''),
-                row.get('description', ''),
-            )
+                expense_map.get((date_str, amt), []), vk, desc)
+            resolve_date = date_str
+            # Credit-card posting dates are often 1-3 days after the purchase date
+            # stored in the DB (from the actual receipt). Try nearby dates when exact
+            # lookup finds nothing.
+            if chosen is None and date_str:
+                try:
+                    base = datetime.strptime(date_str, '%Y-%m-%d').date()
+                    for delta in (-1, 1, -2, 2, -3, 3):
+                        alt = (base + timedelta(days=delta)).isoformat()
+                        candidates = expense_map.get((alt, amt), [])
+                        if candidates:
+                            c = _select_matching_expense(candidates, vk, desc)
+                            if c:
+                                chosen = c
+                                resolve_date = alt
+                                break
+                except (ValueError, AttributeError):
+                    pass
             ru = (chosen.get('receipt_url') or '').strip() if chosen else ''
-            present = bool(_resolve_expense_receipt_path(date_str, amt, ru))
+            present = bool(_resolve_expense_receipt_path(resolve_date, amt, ru))
         out.append(present)
     return {'ok': True, 'present': out}
 
@@ -1273,13 +1337,18 @@ LETTA_BASE_URL = os.environ.get('LETTA_BASE_URL', 'http://100.80.49.10:8283').rs
 # Add any new Letta agent here: { 'name': '...', 'id': '<real-letta-agent-id>' }
 # Set 'id' to None to auto-discover by name from the Letta agent list.
 _MINION_TOOLS = ['run_claude_code_sdk']
-# The Mazda orchestrator (agent-6b536cf4) delegates to the minion fleet via its
-# custom tool relay_message_to_chatgpt — that's the capability whose presence
-# signals it's wired up. (The old list checked send_message_to_agent_and_wait_for_reply
-# + executor_run, which this incarnation of Mazda doesn't carry — see its actual
-# 10-tool set: relay_message_to_chatgpt, check_*, verify_statement_totals, …)
+# Mazda's health is signalled by her self-improvement MCP tools (served by
+# mazda-tools-mcp.service on :8791) — they attach/detach together, so requiring a
+# few core ones cleanly flags an unprovisioned Mazda (e.g. the MCP server down)
+# without flapping. NOTE: do NOT require relay_message_to_chatgpt — that's a
+# browser-relay tool from a discarded design; this incarnation of Mazda does not
+# carry it (verified live: her tools are record_trace/propose_improvement/
+# run_experiment/judge_trace/gate_check/activate_wrapper/rollback_wrapper/
+# load_wrapper_revision/propose_memory_note/verify_statement_totals).
 _MAZDA_TOOLS = [
-    'relay_message_to_chatgpt',
+    'record_trace',
+    'propose_improvement',
+    'run_experiment',
 ]
 
 # Mazda + all 5 minions run on the same chatgpt-plus-pro OAuth account, so a
@@ -1296,12 +1365,12 @@ LETTA_AGENTS = [
     {'name': 'Hailey',   'id': 'agent-2b4f760c-e22a-4b6a-9c8d-0ace7b9bac03'},
     {'name': 'Cesare',   'id': None},
     {'name': 'Jeri',     'id': None},
-    {'name': 'Mazda',    'id': 'agent-6b536cf4-ec88-4290-b595-fed21d14bd8e', 'required_tools': _MAZDA_TOOLS, 'llm_provider': CHATGPT_PLUS_PRO},
+    {'name': 'Mazda',    'id': 'agent-6b536cf4-ec88-4290-b595-fed21d14bd8e', 'required_tools': _MAZDA_TOOLS, 'llm_provider': CHATGPT_PLUS_PRO, 'orchestrator': True},
     {'name': 'Mazda Router',           'id': 'agent-bc561f63-a5bd-4192-806e-58d92593da2b', 'required_tools': _MINION_TOOLS, 'llm_provider': CHATGPT_PLUS_PRO},
     {'name': 'Mazda Parser',           'id': 'agent-a5063757-46c7-4054-a07d-2b1263db43a8', 'required_tools': _MINION_TOOLS, 'llm_provider': CHATGPT_PLUS_PRO},
     {'name': 'Mazda Vendor Identity',  'id': 'agent-acd624ac-17f2-4a74-aa34-78036cac4d66', 'required_tools': _MINION_TOOLS, 'llm_provider': CHATGPT_PLUS_PRO},
     {'name': 'Mazda Receipt Linker',   'id': 'agent-9a14f800-d848-4914-bfd4-53ab62bc177b', 'required_tools': _MINION_TOOLS, 'llm_provider': CHATGPT_PLUS_PRO},
-    {'name': 'Mazda Categorization',   'id': 'agent-c429ff25-c8af-4f1a-a6f1-6d48307e2874', 'required_tools': _MINION_TOOLS, 'llm_provider': CHATGPT_PLUS_PRO},
+    {'name': 'Mazda Categorization',   'id': 'agent-c429ff25-c8af-4f1a-a6f1-6d48307e2874', 'required_tools': _MINION_TOOLS, 'llm_provider': CHATGPT_PLUS_PRO, 'provider_canary': True},
 ]
 
 # Cache of name→id resolved from the Letta API
@@ -2699,24 +2768,59 @@ def ssh_test(cfg, timeout=SSH_CONNECT_TIMEOUT):
         return {'ok': False, 'text': f'ssh to {target} failed: {e}'}
 
 
-def tailscale_test(cfg, timeout=SSH_CONNECT_TIMEOUT):
-    """Check a Tailscale peer's online status by scanning `tailscale status`.
+def _tailscale_ping_test(host, timeout):
+    ping_timeout = f'{timeout}s' if isinstance(timeout, int) else str(timeout)
+    cmd = [
+        'tailscale', 'ping',
+        '--c=1',
+        '--until-direct=false',
+        f'--timeout={ping_timeout}',
+        host,
+    ]
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout + 2,
+        )
+    except subprocess.TimeoutExpired:
+        return {'ok': False, 'text': f'tailscale ping timed out after {timeout}s'}
+    except Exception as e:
+        return {'ok': False, 'text': f'tailscale ping failed: {e}'}
 
-    For devices with no sshd (e.g. phones) — "down" here means the device
-    isn't connected to the tailnet, so any tailnet-only URL is unreachable
-    from it."""
+    out = (result.stdout or result.stderr or '').strip()
+    first_line = out.splitlines()[0][:160] if out else f'tailscale ping exited {result.returncode}'
+    return {'ok': result.returncode == 0, 'text': first_line}
+
+
+def tailscale_test(cfg, timeout=SSH_CONNECT_TIMEOUT):
+    """Check whether a Tailscale peer is actually reachable.
+
+    `tailscale status` can briefly report mobile peers as offline even when a
+    DERP ping succeeds, so fall back to a single Tailscale-layer ping before
+    showing the dashboard red.
+    """
+    status_text = None
     try:
         result = subprocess.run(['tailscale', 'status'], capture_output=True, text=True, timeout=timeout)
         for line in result.stdout.splitlines():
             if line.split()[:1] == [cfg['host']]:
+                status_text = line.strip()
                 if 'offline' in line:
-                    return {'ok': False, 'text': line.strip()}
-                return {'ok': True, 'text': line.strip()}
-        return {'ok': False, 'text': f"{cfg['host']} not found in tailscale status"}
+                    break
+                return {'ok': True, 'text': status_text}
+        if status_text is None:
+            status_text = f"{cfg['host']} not found in tailscale status"
     except subprocess.TimeoutExpired:
         return {'ok': False, 'text': f'tailscale status timed out after {timeout}s'}
     except Exception as e:
         return {'ok': False, 'text': f'tailscale status failed: {e}'}
+
+    ping = _tailscale_ping_test(cfg['host'], timeout)
+    if ping.get('ok'):
+        return {'ok': True, 'text': f"reachable by tailscale ping — {ping['text']}"}
+    return {'ok': False, 'text': f"{status_text}; {ping['text']}"}
 
 
 def connection_test(cfg, timeout=None):
@@ -3002,6 +3106,31 @@ def _provider_agent_ids(provider_name):
     return ids
 
 
+def _provider_canary_id(provider_name):
+    """Pick the agent to probe as the provider's health canary.
+
+    Must NOT be an orchestrator (e.g. Mazda): a real 'ping' to an orchestrator
+    triggers heavy reasoning/delegation that blows past the probe timeout AND
+    pollutes its conversation history — which used to mark the whole
+    chatgpt-plus-pro fleet falsely red. Prefer an entry explicitly flagged
+    `provider_canary`, else a lightweight minion (one whose tool calls go to the
+    Claude SDK worker), else fall back to the first tagged agent.
+    """
+    tagged = [cfg for cfg in LETTA_AGENTS if cfg.get('llm_provider') == provider_name]
+    flagged = [c for c in tagged if c.get('provider_canary') and get_letta_id(c)]
+    if flagged:
+        return get_letta_id(flagged[0])
+    minions = [c for c in tagged
+               if not c.get('orchestrator') and _uses_claude_sdk(c) and get_letta_id(c)]
+    if minions:
+        return get_letta_id(minions[0])
+    for c in tagged:
+        rid = get_letta_id(c)
+        if rid:
+            return rid
+    return None
+
+
 def _probe_chatgpt_provider(agent_id, timeout=20):
     """Send one trivial message to agent_id and report whether the provider
     rejected it (e.g. 429 rate limit) before reaching the model. Doesn't reset
@@ -3038,7 +3167,8 @@ def _poll_chatgpt_provider_once(provider_name=CHATGPT_PLUS_PRO):
     affected = _provider_agent_ids(provider_name)
     if not affected:
         return
-    probe = _probe_chatgpt_provider(affected[0])
+    canary = _provider_canary_id(provider_name) or affected[0]
+    probe = _probe_chatgpt_provider(canary)
     for agent_id in affected:
         if probe['ok']:
             clear_agent_send_error(agent_id)
