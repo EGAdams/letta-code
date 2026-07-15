@@ -1448,15 +1448,19 @@ def build_mazda_scan_message(scan_image_path, scanner_name, facade_result=None):
         f'  S1. Extract every transaction (Gemini vision):\n'
         f'      {MAZDA_RF_VENV_PY} tools/receipt_scanning_tools/parse_statement_scan.py '
         f'{scan_image_path} -o /tmp/mazda_stmt.json\n'
-        f'  S2. Dedupe + store them UNCATEGORIZED (they enter the New Records queue '
-        f'for a human to categorize — do NOT run the categorizer for statements):\n'
+        f'  S2. Dedupe + store them. Expenses are inserted UNCATEGORIZED (they enter '
+        f'the New Records queue for a human to categorize — do NOT run the categorizer '
+        f'for statements). Deposits/credits are NOT expenses: the script persists them '
+        f'to the bank-side `transactions` ledger (type CREDIT, never categorized, '
+        f'never reviewed by a human):\n'
         f'      {MAZDA_RF_VENV_PY} '
         f'tools/receipt_scanning_tools/store_statement_transactions.py '
         f'-f /tmp/mazda_stmt.json --source-file {scan_image_path}\n'
         f'      → {{"transactions_parsed": N, "skipped_credits": N, "duplicates": N, '
-        f'"stored": N, "expense_ids": [...]}}\n'
-        f'  Payments/credits are skipped automatically (deposits are not expenses), '
-        f'and EVERY row coming back "duplicates" is a SUCCESSFUL no-op, not a failure. '
+        f'"stored": N, "expense_ids": [...], "deposits_stored": N, "deposit_ids": [...], '
+        f'"deposit_duplicates": N}}\n'
+        f'  EVERY row coming back "duplicates" or "deposit_duplicates" is a SUCCESSFUL '
+        f'no-op, not a failure, and a deposit missing from expenses is CORRECT. '
         f'Then continue at STEP 5 with the STATEMENT evidence JSON described there.\n\n'
         f'STEP 2 — INVESTIGATE (only with REAL parsed data — never pass "unknown"):\n'
         f'  a. check_vendor_key(id_light="scan", description=<merchant>, '
@@ -1511,6 +1515,7 @@ def build_mazda_scan_message(scan_image_path, scanner_name, facade_result=None):
         f'"classification_confidence": <0-1>, "duplicate_checked": true, '
         f'"transactions_parsed": <N from S2>, "transactions_stored": <N>, '
         f'"transactions_duplicate": <N>, "transactions_skipped_credits": <N>, '
+        f'"deposits_stored": <N from S2, deposits persisted to transactions>, '
         f'"problems": [<strings>]}}\n'
         f'  Keep the returned trace_id.\n\n'
         f'STEP 6 — judge_trace(trace_id) — ALWAYS, on success or failure. The intake rubric '
@@ -1539,6 +1544,8 @@ def build_mazda_scan_message(scan_image_path, scanner_name, facade_result=None):
         f'"duplicate_expense_ids":[<the duplicate_expense_ids list from '
         f'store_statement_transactions.py; [] when none>],'
         f'"parsed":<transactions parsed>,"stored":<transactions stored>,'
+        f'"deposits_stored":<deposits stored to the transactions ledger this run; '
+        f'0 when none>,'
         f'"expense_date":"<YYYY-MM-DD>",'
         f'"amount":"<decimal string>","vendor_key":"<vendor_key>",'
         f'"description":"<merchant_name>","receipt_url":"<scan_image_path>",'
@@ -2062,6 +2069,7 @@ def record_stored_expense(data):
         'report_path': data.get('report_path', ''),
         'expense_ids': data.get('expense_ids') or [],
         'duplicate_expense_ids': data.get('duplicate_expense_ids') or [],
+        'deposits_stored': data.get('deposits_stored') or 0,
         'parsed': data.get('parsed'),
         'stored': data.get('stored'),
         'doc_kind': data.get('doc_kind') or data.get('doc_type') or '',
@@ -5227,6 +5235,12 @@ except urllib.error.HTTPError as e:
     except Exception:
         pass
     out["error"] = code or ("HTTP %d" % e.code)
+    ra = e.headers.get("Retry-After") if e.headers else None
+    if ra:
+        try:
+            out["retry_after"] = int(ra)
+        except ValueError:
+            pass
 except Exception as e:
     out["error"] = str(e)[:140]
 print(json.dumps(out))
@@ -5278,6 +5292,12 @@ try:
             raise
 except urllib.error.HTTPError as e:
     out["error"] = "HTTP %d" % e.code
+    ra = e.headers.get("Retry-After") if e.headers else None
+    if ra:
+        try:
+            out["retry_after"] = int(ra)
+        except ValueError:
+            pass
 except Exception as e:
     out["error"] = str(e)[:140]
 try:
@@ -5434,6 +5454,29 @@ def model_stats(source_key):
     return out
 
 
+def _looks_rate_limited(err):
+    t = str(err).lower()
+    return ('429' in t or 'rate limit' in t or 'rate_limit' in t
+            or 'too many requests' in t)
+
+
+def _fill_rate_limited(out, d, err):
+    """A provider-side 429 means the ACCOUNT is throttled — that's red
+    ('you cannot use this provider right now'), not a yellow 'usage
+    unavailable' shrug. Surface the reset as an absolute epoch so the
+    frontend can render a live countdown."""
+    out['status'] = 'down'
+    out['rate_limited'] = True
+    retry_after = d.get('retry_after')
+    if retry_after:
+        until = (d.get('as_of') or time.time()) + retry_after
+        out['rate_limited_until'] = until
+        out['detail'] = f'RATE LIMITED ({err}) — resets {_human_reset(until)}'
+    else:
+        out['detail'] = f'RATE LIMITED ({err}) — reset time not reported'
+    return out
+
+
 def _model_stats_uncached(source_key, src):
     out = {'ok': True, 'key': source_key, 'label': src['label'], 'kind': src['kind'],
            'windows': [], 'status': 'up', 'detail': ''}
@@ -5444,8 +5487,10 @@ def _model_stats_uncached(source_key, src):
         out['as_of'] = d.get('as_of')
         u = d.get('usage') or {}
         if d.get('error') or not u:
-            out['status'] = 'concern'
             err = d.get('error', 'no data')
+            if _looks_rate_limited(err):
+                return _fill_rate_limited(out, d, err)
+            out['status'] = 'concern'
             hint = ' — run `codex login`' if 'expired' in str(err) or 'token' in str(err) else ''
             out['detail'] = f'usage unavailable: {err}{hint}'
             return out
@@ -5494,8 +5539,11 @@ def _model_stats_uncached(source_key, src):
         out['model'] = d.get('recent_model') or 'Claude subscription'
         u = d.get('usage') or {}
         if d.get('error') or not u:
+            err = d.get('error', 'no data')
+            if _looks_rate_limited(err):
+                return _fill_rate_limited(out, d, err)
             out['status'] = 'concern'
-            out['detail'] = f'usage unavailable: {d.get("error", "no data")}'
+            out['detail'] = f'usage unavailable: {err}'
             return out
         worst = 0.0
         for key, label in (('five_hour', '5-hour'), ('seven_day', 'weekly')):
@@ -5809,6 +5857,51 @@ import termios
 
 _WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 _TERMINAL_ID_RE = re.compile(r'^[A-Za-z0-9_-]+$')
+_LETTA_CODE_MAX_PROMPT_CHARS = 20000
+_LETTA_CODE_FORBIDDEN_INPUT_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
+
+
+def validate_letta_code_prompt(value):
+    """Accept message text while rejecting terminal-control traffic."""
+    if not isinstance(value, str):
+        raise ValueError('message must be text')
+    value = value.replace('\r\n', '\n').replace('\r', '\n')
+    if not value.strip():
+        raise ValueError('message is empty')
+    if len(value) > _LETTA_CODE_MAX_PROMPT_CHARS:
+        raise ValueError(f'message is too long (maximum {_LETTA_CODE_MAX_PROMPT_CHARS} characters)')
+    if _LETTA_CODE_FORBIDDEN_INPUT_RE.search(value):
+        raise ValueError('message contains unsupported control characters')
+    return value
+
+
+def run_letta_code_message(agent_id, prompt, timeout=330):
+    """Run one Letta Code turn and expose only its final JSON result."""
+    lid = letta_id_for(agent_id)
+    if not lid or not _TERMINAL_ID_RE.fullmatch(lid):
+        raise ValueError('invalid Letta agent id')
+    clean_prompt = validate_letta_code_prompt(prompt)
+    letta_bin = shutil.which('letta') or os.path.join(REPO_ROOT, 'letta.js')
+    proc = subprocess.run(
+        [letta_bin, '--agent', lid, '--prompt', clean_prompt,
+         '--output-format', 'json', '--memfs-startup', 'skip'],
+        cwd=REPO_ROOT, text=True, capture_output=True, timeout=timeout,
+        env={**os.environ, 'LETTA_BASE_URL': LETTA_BASE_URL},
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or 'Letta Code failed').strip()
+        raise RuntimeError(detail[-1000:])
+    try:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError('Letta Code returned invalid JSON') from exc
+    result = payload.get('result')
+    if not isinstance(result, str) or not result.strip():
+        raise RuntimeError('Mazda returned no answer')
+    return {'ok': True, 'reply': result, 'run': {
+        'agent_id': payload.get('agent_id'),
+        'conversation_id': payload.get('conversation_id'),
+    }}
 
 
 def ws_accept_key(sec_websocket_key):
@@ -6687,6 +6780,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return self.json_response({'replies': [{'type': 'assistant_message', 'text': f'[stub] {agent_id} got: {text}'}]})
             except json.JSONDecodeError:
                 return self.error_response('Invalid JSON', 400)
+
+        if path == '/api/letta-code-message':
+            try:
+                data = json.loads(body)
+                return self.json_response(run_letta_code_message(
+                    data.get('agent', ''), data.get('text', '')))
+            except json.JSONDecodeError:
+                return self.error_response('Invalid JSON', 400)
+            except ValueError as e:
+                return self.error_response(str(e), 400)
+            except subprocess.TimeoutExpired:
+                return self.error_response('Mazda took too long to answer', 504)
+            except Exception as e:
+                return self.error_response(str(e), 502)
 
         if path == '/api/recategorize-expense':
             try:
