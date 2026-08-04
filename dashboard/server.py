@@ -26,14 +26,9 @@ from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
+from agents.letta_gateway import ILettaGateway
 from agents.model_options import AgentModelOptionsService, select_model_options
 from agents.urllib_letta_gateway import UrllibLettaGateway
-
-try:
-    from PIL import Image, ImageStat
-except ImportError:  # pragma: no cover - runtime fallback when Pillow is absent
-    Image = None
-    ImageStat = None
 
 from voice.pipeline import build_pipeline, handle_voice_upload
 from voice.synthesis import EdgeTtsSynthesizer, cache_path as synthesis_cache_path
@@ -51,7 +46,6 @@ from document_annotation import (
     build_document_annotation_service,
 )
 from recent_intake_view import collapse_check_evidence_rows
-from intake_event_store import IIntakeEventStore, JsonIntakeEventStore
 from supporting_document_service import (
     normalize_supporting_document_reference,
     should_suppress_source_document,
@@ -158,7 +152,7 @@ ROL_FINANCE_REPORTS = [
     {'key': 'diners-0587-year',  'label': 'Diners 0587 Year',   'dir': 'diners_0587_whole_year_2025', 'all_year': True},
     {'key': 'bank-3119-pdf',     'label': 'Bank 3119 PDF',      'dir': 'fifth_third_non_profit_3119'},
     {'key': 'choice-7580-year',  'label': 'Choice 7580 Year',   'dir': 'choice_7580_year', 'all_year': True},
-    {'key': 'prime-chase-5783',  'label': 'Prime Chase 5783',   'dir': 'prime_chase_5783_whole_year_2025', 'all_year': True},
+    {'key': 'prime-chase-5783',  'label': 'Prime Chase 5783', 'dir': 'prime_chase_5783_whole_year_2025', 'all_year': True},
 ]
 
 
@@ -442,22 +436,14 @@ RECENT_REPORT_PATH = '/recent_report.html'
 SCANNER_REPORT_PATH = '/scanner_report.html'
 RECENT_REPORT_POINTER_FILE = os.path.join(HERE, 'recent_report.json')
 _recent_report_lock = threading.Lock()
-_intake_event_store: IIntakeEventStore | None = None
-_intake_event_store_path = None
 
-
-def _get_intake_event_store() -> IIntakeEventStore:
-    """Composition root for recent-intake persistence.
-
-    Rebuild when the configured path changes so tests and deployments can
-    redirect persistence without reaching into the concrete adapter.
-    """
-    global _intake_event_store, _intake_event_store_path
-    if (_intake_event_store is None or
-            _intake_event_store_path != RECENT_REPORT_POINTER_FILE):
-        _intake_event_store = JsonIntakeEventStore(RECENT_REPORT_POINTER_FILE)
-        _intake_event_store_path = RECENT_REPORT_POINTER_FILE
-    return _intake_event_store
+# Fail-loud intake-halt surface: rol_finances' DashboardIntakeHaltNotifier POSTs
+# here when an intake step crashes (a fault, not a "no match"), so the pipeline
+# HALTS instead of silently inserting a duplicate. Unlike the document-vision
+# halt (which self-clears when a provider tier recovers), a code fault does not
+# recover on its own — it stays active until a human acknowledges it.
+INTAKE_HALT_FILE = os.path.join(HERE, 'intake_halt.json')
+_intake_halt_lock = threading.Lock()
 
 
 def _read_recent_pointer_file():
@@ -465,14 +451,20 @@ def _read_recent_pointer_file():
     the report pointer ({report_path, updated_at}) and the last intake dispatch
     ({intake: {...}}) — scanned documents usually have no report.html, so the
     intake record is what lets /recent_report.html reflect them at all."""
-    return _get_intake_event_store().read()
+    try:
+        with open(RECENT_REPORT_POINTER_FILE, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _write_recent_pointer_file(data):
     try:
-        _get_intake_event_store().write(data)
+        with open(RECENT_REPORT_POINTER_FILE, 'w', encoding='utf-8') as f:
+            json.dump(data, f)
         return True
-    except (OSError, TypeError, ValueError):
+    except OSError:
         return False
 
 
@@ -490,8 +482,7 @@ def set_recent_report_pointer(report_path):
 
 def record_recent_intake(image_path, label, kind='scan', facade=None,
                          conversation_id=None, dispatched_at=None,
-                         content_sha256=None, status='processing',
-                         status_detail=''):
+                         content_sha256=None):
     """Record an intake dispatch (scan or PDF) the moment Mazda is notified,
     so /recent_report.html can show the document even before — or without —
     any report.html existing for it. Called from process_scanned_document /
@@ -521,8 +512,8 @@ def record_recent_intake(image_path, label, kind='scan', facade=None,
             'content_sha256': content_sha256 or '',
             'archive_paths': [],
             'archive_years': [],
-            'status': status,
-            'status_detail': status_detail,
+            'status': 'processing',
+            'status_detail': '',
         }
         data['intake'] = intake
         # Scans are ALSO recorded per-scanner (keyed by the scanner's human
@@ -762,19 +753,6 @@ def merge_recent_intake_event(event):
             # would otherwise overwrite the current dispatch.
             if not targets:
                 return False
-            # Window and Freezer can be dispatched within the 2s dispatch
-            # window, so a callback carrying dispatched_at but no
-            # conversation_id (the older STEP 8 template) matches BOTH
-            # scanners and folds one scanner's expenses into the other's tab.
-            # When the event names a document that is one of those matches,
-            # that path is the tie-breaker. It is deliberately only a
-            # disambiguator: a path naming nothing here (e.g. an archived or
-            # renamed copy reported after filing) leaves routing unchanged
-            # rather than dropping the callback.
-            if path:
-                named = [i for i in targets if i.get('image_path') == path]
-                if named:
-                    targets = named
         else:
             targets = [i for i in candidates
                        if path and i.get('image_path') == path]
@@ -877,6 +855,63 @@ def record_intake_status(data):
     return {'ok': merged, 'status': (data or {}).get('status', '')}
 
 
+def record_intake_halt(data):
+    """Persist a fail-loud intake halt so the dashboard can raise the alert.
+
+    Called by rol_finances' DashboardIntakeHaltNotifier. Stores the single most
+    recent halt as active; a human clears it via /api/intake-halt-ack. Kept as a
+    discrete event (not merged) because each halt is a distinct fault to see."""
+    event = data or {}
+    record = {
+        'active': True,
+        'halted_at': time.time(),
+        'step': str(event.get('step', '')),
+        'cause': str(event.get('cause', '')),
+        'exception_type': str(event.get('exception_type', '')),
+        'document_path': str(event.get('document_path', '')),
+        'repo_path': str(event.get('repo_path', '')),
+        'metadata': event.get('metadata') if isinstance(event.get('metadata'), dict) else {},
+    }
+    with _intake_halt_lock:
+        try:
+            with open(INTAKE_HALT_FILE, 'w') as fh:
+                json.dump(record, fh)
+        except OSError as exc:
+            return {'ok': False, 'error': str(exc)}
+    return {'ok': True, 'active': True}
+
+
+def read_intake_halt():
+    """Current intake-halt state for the front-end poller."""
+    with _intake_halt_lock:
+        try:
+            with open(INTAKE_HALT_FILE) as fh:
+                record = json.load(fh)
+        except (OSError, ValueError):
+            return {'ok': True, 'active': False}
+    if not isinstance(record, dict) or not record.get('active'):
+        return {'ok': True, 'active': False}
+    return {'ok': True, 'active': True, 'event': record}
+
+
+def acknowledge_intake_halt():
+    """Clear the active halt once a human has seen it (the alert's Acknowledge)."""
+    with _intake_halt_lock:
+        try:
+            with open(INTAKE_HALT_FILE) as fh:
+                record = json.load(fh)
+        except (OSError, ValueError):
+            return {'ok': True, 'active': False}
+        if isinstance(record, dict):
+            record['active'] = False
+            try:
+                with open(INTAKE_HALT_FILE, 'w') as fh:
+                    json.dump(record, fh)
+            except OSError as exc:
+                return {'ok': False, 'error': str(exc)}
+    return {'ok': True, 'active': False}
+
+
 def _load_recent_report_pointer():
     data = _read_recent_pointer_file()
     rp = data.get('report_path')
@@ -948,21 +983,11 @@ def _fetch_expenses_by_ids(ids):
                 "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expenses' "
                 "AND COLUMN_NAME = 'expense_role' LIMIT 1")
             has_expense_roles = bool(cur.fetchone())
-            cur.execute(
-                "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS "
-                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expenses' "
-                "AND COLUMN_NAME IN ('id_light', 'receipt_url', 'document_url', "
-                "'scanned_statement_url', 'moms_ledger')")
-            expense_columns = {r['COLUMN_NAME'] for r in cur.fetchall()}
             role_select = ', expense_role' if has_expense_roles else ''
-            def optional_column(name):
-                return name if name in expense_columns else f"NULL AS {name}"
-            optional_select = ', '.join(optional_column(name) for name in (
-                'id_light', 'receipt_url', 'document_url',
-                'scanned_statement_url', 'moms_ledger'))
             cur.execute(
-                "SELECT id, expense_date, amount, description, category_id, "
-                f"{optional_select}{role_select} "
+                "SELECT id, expense_date, amount, id_light, description, category_id, "
+                "receipt_url, document_url, scanned_statement_url, "
+                f"moms_ledger{role_select} "
                 f"FROM expenses WHERE id IN ({placeholders}) "
                 "ORDER BY expense_date, id",
                 tuple(clean),
@@ -995,16 +1020,23 @@ def _fetch_expenses_by_ids(ids):
                         ch['description'] = f'{pdesc} — {cdesc}'
                     child_by_parent.setdefault(
                         int(ch['parent_expense_id']), []).append(ch)
-                expanded = []
+                # STEP 8 reports the anchor AND the children it created, so a
+                # child is usually in `rows` already. Keyed by id, the spliced
+                # copy wins: it is the one carrying the parent's vendor prefix.
+                expanded = {}
                 for r in rows:
                     if (r.get('expense_role') or '') == 'PARENT':
                         # Drop the anchor; show its children instead. A parent
                         # with no children left (data anomaly) is simply omitted
                         # rather than shown as an uncategorizable dead row.
-                        expanded.extend(child_by_parent.get(int(r['id']), []))
+                        for ch in child_by_parent.get(int(r['id']), []):
+                            expanded[int(ch['id'])] = ch
                     else:
-                        expanded.append(r)
-                rows = expanded
+                        expanded.setdefault(int(r['id']), r)
+                rows = sorted(
+                    expanded.values(),
+                    key=lambda r: (str(r.get('expense_date') or ''), int(r['id'])),
+                )
     out = []
     for r in rows:
         cid = r.get('category_id')
@@ -1184,28 +1216,8 @@ def _statement_archive_path(rows, vendor_key=''):
     return ''
 
 
-_RECEIPT_DOC_KINDS = {'receipt', 'invoice'}
-_STATEMENT_DOC_KINDS = {'statement', 'bank_statement', 'credit_card_statement'}
-
-
-def _is_bank_statement_archive(path):
-    """True when a filed archive copy lives under the bank_statements tree.
-
-    The Scanned Statement slot is keyed off where the file was actually filed,
-    not off the intake's self-reported doc_kind — an authoritative receipt
-    archive path must never be presented as a statement.
-    """
-    return 'bank_statements' in str(path or '').replace('\\', '/').split('/')
-
-
 def _recent_intake_archive_path(intake, rows, receipt_path=''):
-    """Permanent filed scan path for the recent-intake page.
-
-    Prefer the authoritative archive_paths reported by storage. For legacy
-    events, receipts can use the resolved filed receipt and statements can
-    derive their canonical bank_statements archive path. Never let a receipt
-    date accidentally select an unrelated statement archive.
-    """
+    """Return this intake's durable filed scan, never its staging name."""
     archive_paths = [
         str(path).strip() for path in (intake.get('archive_paths') or [])
         if str(path).strip()
@@ -1213,15 +1225,9 @@ def _recent_intake_archive_path(intake, rows, receipt_path=''):
     if archive_paths:
         return archive_paths[0]
     doc_kind = str(intake.get('doc_kind') or '').strip().lower()
-    if doc_kind in _RECEIPT_DOC_KINDS:
+    if doc_kind in {'receipt', 'invoice'}:
         return str(receipt_path or '').strip()
-    # A scanned JPEG has no extractable text, so the facade seeds doc_kind
-    # 'unknown' and a callback that never reports its own classification
-    # leaves it that way. Those intakes are still statements far more often
-    # than not, and refusing to derive their archive copy would put the stale
-    # raw scan filename back in the Scanned Statement slot — the exact defect
-    # fixed by "show the canonical bank_statements archive path".
-    if doc_kind in _STATEMENT_DOC_KINDS or doc_kind in ('', 'unknown'):
+    if doc_kind in {'statement', 'bank_statement', 'credit_card_statement'}:
         return _statement_archive_path(
             rows, vendor_key=(rows[0].get('vendor_key') if rows else ''))
     return ''
@@ -1440,7 +1446,8 @@ def build_recent_intake_html(intake):
     # named copy has been filed. See _statement_archive_path.
     archive_path = _recent_intake_archive_path(
         intake, rows, receipt_path=receipt_path)
-    if archive_path and _is_bank_statement_archive(archive_path):
+    if (archive_path and str(intake.get('doc_kind') or '').lower()
+            in {'statement', 'bank_statement', 'credit_card_statement'}):
         scanned_statement_path = archive_path
     scanned_statement_display = (
         _esc(scanned_statement_path) if scanned_statement_path else '--')
@@ -1649,11 +1656,14 @@ def _scanner_statement_report(scanner_key, intake):
     if doc_kind not in {'statement', 'bank_statement', 'tax_document'}:
         return None
     expense_ids = []
-    for value in intake.get('expense_ids') or []:
-        try:
-            expense_ids.append(int(value))
-        except (TypeError, ValueError):
-            continue
+    for source in (intake.get('expense_ids') or [],
+                   intake.get('duplicate_expense_ids') or [],
+                   intake.get('scanned_statement_attached') or []):
+        for value in source:
+            try:
+                expense_ids.append(int(value))
+            except (TypeError, ValueError):
+                continue
     if not expense_ids:
         return None
     seen = set()
@@ -1666,11 +1676,7 @@ def _scanner_statement_report(scanner_key, intake):
             continue
         report_file = _report_file_for_url(found.get('report_path', ''))
         if report_file:
-            return {
-                'url': found['report_path'],
-                'file': report_file,
-                'expense_id': expense_id,
-            }
+            return {'url': found['report_path'], 'file': report_file, 'expense_id': expense_id}
     return None
 
 
@@ -1942,23 +1948,6 @@ def _update_report_row_color(report_path, vendor_key, date_str, amount_str, new_
 def _rol_get_connection():
     """get_connection() from the rol_finances receipt_parsing_tools tree."""
     import sys as _sys
-    # dashboard-server.service starts with a deliberately small environment.
-    # Seed only missing DB settings from the operator-owned env file before the
-    # receipt DB package constructs its settings object.
-    for env_path in (
-            os.path.expanduser('~/planner/nonprofit_finance_db/.env'),
-            os.path.expanduser('~/planner/.env')):
-        try:
-            with open(env_path, encoding='utf-8') as env_file:
-                for raw_line in env_file:
-                    line = raw_line.strip()
-                    if not line or line.startswith('#') or '=' not in line:
-                        continue
-                    key, value = line.split('=', 1)
-                    os.environ.setdefault(
-                        key.strip(), value.strip().strip('"\''))
-        except OSError:
-            continue
     if RECEIPT_PARSING_TOOLS not in _sys.path:
         _sys.path.insert(0, RECEIPT_PARSING_TOOLS)
     from app.db import get_connection  # type: ignore
@@ -2789,14 +2778,6 @@ def classify_scan_result(returncode, log, image_exists):
     low = (log or '').lower()
     if returncode == 0 and image_exists:
         return {'status': 'ready', 'log': log}
-    if returncode == 0 and not image_exists:
-        return {
-            'status': 'error',
-            'error': ('Scan finished, but the scanner did not produce a usable '
-                      'image (the output file is missing or empty). Please rescan.'),
-            'empty_output': True,
-            'log': log,
-        }
     if ('scanner_busy' in low or 'device is busy' in low
             or 'device busy' in low or 'resource busy' in low):
         return {'status': 'busy', 'error': 'The scanner is busy.', 'log': log}
@@ -2814,67 +2795,6 @@ def _scan_output_ready(path):
         return os.path.isfile(path) and os.path.getsize(path) > 0
     except OSError:
         return False
-
-
-def inspect_scan_image_quality(path):
-    """Deterministically reject obvious blank/unreadable scan images.
-
-    Fail closed only for scans that are nearly uniform white/black or that do
-    not decode as a real image. If Pillow is unavailable, degrade gracefully and
-    let the rest of the intake pipeline decide.
-    """
-    result = {
-        'ok': True,
-        'blank_like': False,
-        'reason': '',
-        'mean_luma': None,
-        'stddev_luma': None,
-        'width': None,
-        'height': None,
-    }
-    if Image is None or ImageStat is None:
-        result['reason'] = 'Pillow unavailable; skipped blank-scan inspection.'
-        return result
-    try:
-        with Image.open(path) as img:
-            img.load()
-            gray = img.convert('L')
-            width, height = gray.size
-            result['width'] = width
-            result['height'] = height
-            if width < 50 or height < 50:
-                result.update({
-                    'ok': False,
-                    'blank_like': True,
-                    'reason': 'The scan image is too small to be a readable document.',
-                })
-                return result
-            stat = ImageStat.Stat(gray)
-            mean = float(stat.mean[0])
-            stddev = float(stat.stddev[0])
-            result['mean_luma'] = round(mean, 2)
-            result['stddev_luma'] = round(stddev, 2)
-            extrema = gray.getextrema()
-            dynamic_range = float(extrema[1] - extrema[0])
-            # Blank-page heuristics: nearly uniform bright/dark pages with very
-            # low variation and almost no dynamic range. Thresholds are kept
-            # conservative so pale but real receipts/statements still pass.
-            if ((mean >= 248.0 and stddev <= 4.5 and dynamic_range <= 18.0) or
-                    (mean <= 7.0 and stddev <= 4.5 and dynamic_range <= 18.0)):
-                result.update({
-                    'ok': False,
-                    'blank_like': True,
-                    'reason': 'The scan appears blank or unreadable (nearly uniform page).',
-                })
-                return result
-    except Exception as exc:  # noqa: BLE001 - surface decode failures to UI/tests
-        result.update({
-            'ok': False,
-            'blank_like': True,
-            'reason': f'The scan image could not be decoded: {exc}',
-        })
-        return result
-    return result
 
 
 def _invoke_scanner(key):
@@ -3343,8 +3263,7 @@ def build_mazda_scan_message(scan_image_path, scanner_name, facade_result=None,
         'independent references. Receipt → receipt_url; statement/source document '
         'downloaded from the bank → document_url; statement scanned from paper '
         '→ scanned_statement_url; Mom’s ledger → moms_ledger. A scanned statement '
-        'is derived evidence and MUST NEVER be stored in document_url. Never write '
-        'a statement path '
+        'is derived evidence and MUST NEVER be stored in document_url. Never write a statement path '
         'into receipt_url or a receipt path into document_url. Attach the newly '
         'processed document to the existing matched expense whenever possible and '
         'preserve the other three document fields. An identical existing reference '
@@ -3371,6 +3290,9 @@ def build_mazda_scan_message(scan_image_path, scanner_name, facade_result=None,
             f' --bank-name {shlex.quote(str(statement_preflight["bank_name"]))}'
             f' --account-last4 {shlex.quote(str(statement_preflight["account_last4"]))}'
         )
+        if statement_preflight.get('last4_source') == 'known_cards_workbook':
+            statement_override_args += (
+                ' --account-last4-source known_cards_workbook')
     statement_token = hashlib.sha256(
         scan_image_path.encode('utf-8')).hexdigest()[:12]
     receipt_json_path = f'/tmp/mazda_receipt_{statement_token}.json'
@@ -3663,6 +3585,19 @@ def build_mazda_scan_message(scan_image_path, scanner_name, facade_result=None,
         f'"1970-01-01" if no date was extracted>, '
         f'amount=<decimal string from the validated parse artifact>, '
         f'description=<merchant>)\n'
+        f'  A PROBABLE duplicate counts too. When check_duplicates returns '
+        f'fuzzy_duplicate_id_light (same date and amount, but the vendor keys do not '
+        f'match), you MUST investigate it before storing instead of treating '
+        f'"not exact" as "not a duplicate". The common case is an existing row named '
+        f'only by a payment instrument — "Check 11040" — which names no payee at all, '
+        f'so there is no vendor evidence against the match and date+amount is the only '
+        f'identity either row has. Read the existing expense and decide: if it is the '
+        f'same real-world payment, treat it exactly like an exact duplicate (skip '
+        f'STEP 4 storage) and report fuzzy_duplicate_expense_id in STEP 8 '
+        f'duplicate_expense_ids. If it is genuinely a different payment, store and say '
+        f'in the STEP 5 evidence problems why you ruled it out. On 2026-07-29 a $24.20 '
+        f'contribution was stored a second time because a "Check 11040" row with the '
+        f'same date and amount was dismissed as unrelated.\n'
         f'  If duplicate → STILL run STEP 4 exactly once, without '
         f'--allow-duplicate. STEP 4 is also the receipt-filing/attachment step: it '
         f'must rename the scan, archive it under readable_documents/receipts/'
@@ -3743,9 +3678,17 @@ def build_mazda_scan_message(scan_image_path, scanner_name, facade_result=None,
         f'what actually happened — the judge reads these fields:\n'
         f'  {{"document_path": "{scan_image_path}", "doc_kind": "receipt"|"invoice"|"statement"|"unknown", '
         f'"classification_confidence": <0-1>, "vendor_key": "<resolved or null>", '
-        f'"vendor_key_recognized": <true|false>, "category_id": <int or null>, '
+        f'"vendor_key_recognized": <true|false>, '
+        f'"merchant": "<the payee EXACTLY as printed on the document, from STEP 0 '
+        f'classification - NOT the normalized vendor_key>", '
+        f'"category_id": <int or null>, '
         f'"duplicate_checked": <true|false>, "is_duplicate": <true|false>, '
         f'"stored": <true|false>, "expense_id": <int or null>, '
+        f'"linked_counterpart": <true when the save returned linked_counterpart:true — '
+        f'the receipt was attached to an existing statement expense instead of inserting a '
+        f'second row; expense_id is then that existing row and stored may be false>, '
+        f'"intake_halted": <true ONLY when a --save/store command returned '
+        f'"halted": true — see the HALT RULE below; then stored:false and expense_id:null>, '
         f'"itemization_attempted": <true|false>, "itemized": <true|false>, '
         f'"itemization_reconciled": <true only when itemization succeeded>, '
         f'"itemization_parent_id": <int or null>, '
@@ -3757,6 +3700,16 @@ def build_mazda_scan_message(scan_image_path, scanner_name, facade_result=None,
         f'the judge treats a null category with pending_vendor_review unset as a real failure, '
         f'not the correct degraded save the FAIL-CLOSED CATEGORY RULE describes>, '
         f'"problems": [<strings>]}}\n'
+        f'  HALT RULE: if ANY `--save`/store command returns `"halted": true` (a JSON object '
+        f'with a `halt` block naming a `step`/`cause`/`exception_type`), an intake step '
+        f'crashed inside the tool — the pipeline fail-loud stopped instead of inserting a '
+        f'possibly-duplicate row. This is NOT your fault and there is nothing to retry or work '
+        f'around: do NOT re-run --save, do NOT add --allow-duplicate, do NOT hand-build a row. '
+        f'Record the trace with "intake_halted": true, "stored": false, "expense_id": null, and '
+        f'the halt\'s cause copied into "problems", then STILL run judge_trace and the STEP 8 '
+        f'dashboard callback (send stored:0). The judge scores a halt NEEDS_REVIEW, not FAIL, so '
+        f'do NOT call propose_improvement/apply_proposal for it — it is escalated to Suzuki as a '
+        f'code bug, not learned around.\n'
         f'  For a STATEMENT, record this evidence JSON INSTEAD (the judge routes it '
         f'to the statement rubric — the receipt fields above do not apply):\n'
         f'  {{"document_path": "{scan_image_path}", "doc_kind": "statement", '
@@ -4167,18 +4120,6 @@ def run_scanner(key):
         # and can cause the frontend to launch intake.
         _scanner_runtime_status[key] = (
             {'status': 'idle', 'ok': True} if result['ok'] else dict(result))
-    if result.get('empty_output'):
-        cfg = SCANNERS.get(key) or {}
-        image_path = os.path.join(SCAN_TOOLS_DIR, cfg.get('output', ''))
-        # Publish the failed attempt into the same per-scanner intake stream as
-        # successful dispatches. Otherwise Last Window/Freezer Scan remains on
-        # the prior document and makes an empty scanner capture look stuck.
-        record_recent_intake(
-            image_path,
-            cfg.get('name', key),
-            status='fail',
-            status_detail=result['error'],
-        )
     if result['ok']:
         threading.Thread(
             target=process_scanned_document, args=(key,), daemon=True,
@@ -4453,24 +4394,61 @@ def run_statement_preflight(
                       'time.'),
         }
     statement = statements[0] if statements else {}
-    bank_name = bank_override or ' '.join(str(statement.get('bank_name') or '').split())
-    account_last4 = last4_override or _statement_last4(statement.get('account_number'))
+    parsed_bank_name = ' '.join(
+        str(statement.get('bank_name') or '').split())
+    facade_issuer = ' '.join(
+        str((facade_result or {}).get('vendor') or '').split())
+    if facade_issuer.lower() in ('unknown', 'none', 'null'):
+        facade_issuer = ''
+    bank_name = bank_override or parsed_bank_name or facade_issuer
+    statement_last4 = _statement_last4(statement.get('account_number'))
+    account_last4 = last4_override or statement_last4
     last4_source = 'operator' if last4_override else (
         'statement' if account_last4 else 'unknown')
     workbook_ambiguous_last4 = []
-    if not account_last4 and bank_name:
+    workbook_matched_names = []
+    # The primary branded letterhead identifies the account family more safely
+    # than OCR of marked-over digits.  Always try that identity even when vision
+    # emitted four digits; a unique workbook row is authoritative.  If there is
+    # no branded identity, retain the older missing-last4 lookup by bank name.
+    lookup_candidates = []
+    if not last4_override and facade_issuer:
+        lookup_candidates.append(facade_issuer)
+    if not account_last4 and bank_name and bank_name not in lookup_candidates:
+        lookup_candidates.append(bank_name)
+    lookup = None
+    lookup_name = ''
+    for candidate in lookup_candidates:
         try:
-            lookup = (
+            candidate_lookup = (
                 account_directory or _default_statement_account_directory()
-            ).lookup_last4(bank_name)
+            ).lookup_last4(candidate)
         except Exception:
-            lookup = None
-        if lookup:
-            account_last4 = _statement_last4(getattr(lookup, 'last4', None))
-            workbook_ambiguous_last4 = list(
-                getattr(lookup, 'ambiguous_last4', ()) or ())
-            if account_last4:
-                last4_source = 'known_cards_workbook'
+            candidate_lookup = None
+        if not candidate_lookup:
+            continue
+        candidate_last4 = _statement_last4(
+            getattr(candidate_lookup, 'last4', None))
+        candidate_ambiguity = list(
+            getattr(candidate_lookup, 'ambiguous_last4', ()) or ())
+        if candidate_last4 or candidate_ambiguity:
+            lookup = candidate_lookup
+            lookup_name = candidate
+            break
+    if lookup:
+        workbook_last4 = _statement_last4(getattr(lookup, 'last4', None))
+        workbook_ambiguous_last4 = list(
+            getattr(lookup, 'ambiguous_last4', ()) or ())
+        workbook_matched_names = list(
+            getattr(lookup, 'matched_names', ()) or ())
+        if workbook_last4:
+            account_last4 = workbook_last4
+            last4_source = 'known_cards_workbook'
+            if lookup_name == facade_issuer:
+                bank_name = facade_issuer
+        elif workbook_ambiguous_last4:
+            account_last4 = None
+            last4_source = 'unknown'
     transactions = _complete_statement_transactions(statement.get('transactions'))
     if not transactions:
         return {
@@ -4492,6 +4470,7 @@ def run_statement_preflight(
         'transaction_count': len(transactions),
         'last4_source': last4_source,
         'workbook_ambiguous_last4': workbook_ambiguous_last4,
+        'workbook_matched_names': workbook_matched_names,
     })
     if missing:
         ambiguity = (
@@ -4587,29 +4566,6 @@ def process_scanned_document(
             'stage_error': 'The scanner output image is missing or empty.',
             'scanner': key,
             'image_path': image_path,
-            'mazda_dispatched': False,
-            'trainer_dispatched': False,
-            'stages': [],
-        }
-    image_quality = inspect_scan_image_quality(image_path)
-    if not image_quality.get('ok'):
-        blank_detail = image_quality.get('reason') or (
-            'The scan appears blank or unreadable.')
-        # Same reasoning as run_scanner's empty_output branch: a rejection that
-        # publishes nothing leaves Last Window/Freezer Scan showing the PREVIOUS
-        # document, so a blank capture reads as a stuck scanner instead of a
-        # failed one.
-        record_recent_intake(
-            image_path, cfg.get('name', key), status='fail',
-            status_detail=blank_detail,
-        )
-        return {
-            'ok': False,
-            'error': 'The scan appears blank or unreadable. Please rescan the page.',
-            'stage_error': blank_detail,
-            'scanner': key,
-            'image_path': image_path,
-            'image_quality': image_quality,
             'mazda_dispatched': False,
             'trainer_dispatched': False,
             'stages': [],
@@ -5034,41 +4990,32 @@ def _select_matching_expense(rows, vendor_key, description):
 
 def _matching_expense(cur, date_str, amount_str, vendor_key, description,
                       expense_id=None):
-    """Return the expense matching a report row using the recategorization rules."""
-    # Finance deployments are mid-migration: the current expenses table has
-    # the durable receipt field but not the dashboard-only id_light,
-    # document_url, statement, ledger, notes, or role columns.  Selecting
-    # those unconditionally made *every* supporting-document open fail before
-    # the annotator could draw the red box.  This boundary adapter keeps the
-    # reader compatible with both schemas and gives absent optional fields a
-    # stable empty value for the document service.
-    cur.execute("SHOW COLUMNS FROM expenses")
-    columns = {str(row.get('Field') or '') for row in cur.fetchall()}
-    required_columns = ('id', 'description', 'receipt_url', 'expense_date', 'amount')
-    optional_columns = (
-        'id_light', 'document_url', 'scanned_statement_url', 'moms_ledger',
-        'notes',
-    )
-    select_columns = [f'`{column}`' for column in required_columns]
-    select_columns.extend(
-        f'`{column}`' if column in columns else f'NULL AS `{column}`'
-        for column in optional_columns
-    )
-    select_sql = ', '.join(select_columns)
+    """Return the expense matching a report row using the recategorization rules.
+
+    Direct expense_id lookups must return that exact row, including LINE_ITEM
+    children. Date/amount lookups intentionally remain parent-biased so report-row
+    recategorization does not ambiguously land on an itemized sibling.
+    """
     if expense_id not in (None, ''):
         try:
             eid = int(expense_id)
         except (TypeError, ValueError):
             return None
         cur.execute(
-            f"SELECT {select_sql} FROM expenses WHERE id=%s",
+            "SELECT id, id_light, description, receipt_url, document_url, "
+            "scanned_statement_url, moms_ledger, "
+            "notes, expense_date, amount, expense_role, parent_expense_id "
+            "FROM expenses WHERE id=%s",
             (eid,),
         )
-        return _select_matching_expense(cur.fetchall(), vendor_key, description)
-    role_filter = " AND `expense_role` <> 'LINE_ITEM'" if 'expense_role' in columns else ''
+        rows = cur.fetchall()
+        return rows[0] if rows else None
     cur.execute(
-        f"SELECT {select_sql} FROM expenses WHERE expense_date=%s AND amount=%s"
-        f"{role_filter}",
+        "SELECT id, id_light, description, receipt_url, document_url, "
+        "scanned_statement_url, moms_ledger, "
+        "notes, expense_date, amount, expense_role, parent_expense_id "
+        "FROM expenses WHERE expense_date=%s AND amount=%s "
+        "AND expense_role <> 'LINE_ITEM'",
         (date_str, amount_str),
     )
     return _select_matching_expense(cur.fetchall(), vendor_key, description)
@@ -5203,6 +5150,20 @@ def _intake_source_document(intake):
     return ''
 
 
+def _intake_scan_is_a_source_document(intake):
+    """Whether this intake's scan image is a *separate* source document from
+    its receipt — e.g. a scanned multi-transaction bank/credit-card statement.
+
+    A receipt or invoice scan has no separate downloaded source: the scan IS
+    the receipt, already offered via "View Receipt", so offering it again as
+    "View Source Document" is misleading (same image, redundant button). Only
+    statement-type scans — which cover many transactions distinct from any
+    one row's own receipt — should populate that button from the scan image.
+    """
+    doc_kind = str((intake or {}).get('doc_kind') or '').strip().lower()
+    return doc_kind in {'statement', 'bank_statement', 'credit_card_statement'}
+
+
 def _report_source_document_reference(report_path):
     """The document the report page holding this row was built from.
 
@@ -5210,16 +5171,24 @@ def _report_source_document_reference(report_path):
     finds by scanning the report directory. Scanner reports and Recent Report in
     intake mode are synthetic DB-backed pages with **no** report.html — their
     source document is the scan image named by the intake pointer, so resolve it
-    from there instead of from the URL.
+    from there instead of from the URL, but only when that scan is actually a
+    statement (see `_intake_scan_is_a_source_document`) — a plain receipt/invoice
+    scan has no separate source document to offer.
     """
     base, _, query = unquote(str(report_path or '')).partition('?')
     if base == SCANNER_REPORT_PATH:
         scanner_key = (parse_qs(query).get('scanner', [''])[0] or '').strip().lower()
-        return _intake_source_document(get_scanner_intake(scanner_key) or {})
+        intake = get_scanner_intake(scanner_key) or {}
+        if not _intake_scan_is_a_source_document(intake):
+            return ''
+        return _intake_source_document(intake)
     if base == RECENT_REPORT_PATH:
         recent = resolve_recent_report() or {}
         if recent.get('mode') == 'intake':
-            return _intake_source_document(recent.get('intake') or {})
+            intake = recent.get('intake') or {}
+            if not _intake_scan_is_a_source_document(intake):
+                return ''
+            return _intake_source_document(intake)
         return _source_document_path(recent.get('url') or '')
     return _source_document_path(report_path)
 
@@ -5474,7 +5443,7 @@ def _source_document_path(report_path, receipt_path=None):
                     return source
         if os.path.isfile(report_file):
             return report_file
-    return ''
+    return receipt_path or ''
 
 
 def _document_machine_origin():
@@ -6074,7 +6043,7 @@ AGENT_MODEL_OPTIONS = [
     'chatgpt-plus-pro/gpt-5.4-mini',
 ]
 
-_LETTA_GATEWAY = UrllibLettaGateway(LETTA_BASE_URL)
+_LETTA_GATEWAY: ILettaGateway = UrllibLettaGateway(LETTA_BASE_URL)
 _AGENT_MODEL_OPTIONS_SERVICE = AgentModelOptionsService(
     _LETTA_GATEWAY,
     AGENT_MODEL_OPTIONS,
@@ -6375,7 +6344,6 @@ EDGE_TTS_TIMEOUT_SEC = int(os.environ.get('EDGE_TTS_TIMEOUT_SEC', 30))
 TTS_MAX_TEXT_LEN = 4000
 TTS_CACHE_DIR = os.environ.get('TTS_CACHE_DIR', '/tmp/dashboard_tts_cache')
 
-
 def tts_cache_path(text, voice):
     """Compatibility export for the extracted voice synthesis service."""
     return synthesis_cache_path(TTS_CACHE_DIR, text, voice)
@@ -6603,6 +6571,10 @@ SSH_CONNECTIONS = [
         'name': 'Windows 10 Host',
         'host': '100.69.80.89',
         'user': 'NewUser',
+        # Prefer the dedicated key on the remote WSL dashboard host. The
+        # fallback is the normal key on this WSL host, where that dedicated
+        # key is not installed.
+        'identity_files': ('~/.ssh/id_win10_host', '~/.ssh/id_ed25519_win10', '~/.ssh/id_ed25519'),
         'note': 'Windows side of the WSL host, for admin scripts run from /mnt/c (100.69.80.89)',
     },
     {
@@ -6793,6 +6765,49 @@ def restart_dashboard_server():
         return {'ok': False, 'text': 'systemd-run not found — cannot self-restart on this host.'}
     except Exception as e:
         return {'ok': False, 'text': str(e)}
+
+
+def deploy_dashboard():
+    """Keyboard-free deploy: fast-forward the checked-out branch and self-restart.
+
+    This is the resilience path — the whole point is that the system is never
+    "dead in the water" waiting for a human at a keyboard. The dashboard runs in
+    the real `systemd --user` session, so it can `git pull` the live checkout and
+    restart itself, which a sandboxed executor (or Frita over Tailscale) cannot do
+    directly. It only ever fast-forwards the branch that is ALREADY checked out —
+    nothing to specify, no way to land on the wrong branch, no auth to lose.
+
+    Fails loud (standing rule): a non-fast-forwardable pull or any git error is
+    reported back and the restart is SKIPPED, so a broken or dirty tree is never
+    activated. Only a clean fast-forward proceeds to restart_dashboard_server()."""
+    def _git(*args):
+        return subprocess.run(
+            ['git', '-C', REPO_ROOT, *args],
+            capture_output=True, text=True, timeout=120)
+    try:
+        branch = _git('rev-parse', '--abbrev-ref', 'HEAD').stdout.strip()
+        before = _git('rev-parse', '--short', 'HEAD').stdout.strip()
+        fetch = _git('fetch', 'origin', branch)
+        if fetch.returncode != 0:
+            return {'ok': False, 'text': f'git fetch origin {branch} failed — '
+                                         f'tree NOT restarted:\n{fetch.stderr.strip()}'}
+        pull = _git('pull', '--ff-only', 'origin', branch)
+        if pull.returncode != 0:
+            return {'ok': False, 'text': f'git pull --ff-only origin {branch} failed — '
+                                         f'tree NOT restarted (fix the working tree first):\n'
+                                         f'{pull.stderr.strip() or pull.stdout.strip()}'}
+        after = _git('rev-parse', '--short', 'HEAD').stdout.strip()
+    except FileNotFoundError:
+        return {'ok': False, 'text': 'git not found — cannot deploy on this host.'}
+    except subprocess.TimeoutExpired:
+        return {'ok': False, 'text': 'git operation timed out — tree NOT restarted.'}
+    except Exception as e:
+        return {'ok': False, 'text': f'deploy error — tree NOT restarted: {e}'}
+
+    restart = restart_dashboard_server()
+    moved = 'already up to date' if before == after else f'{before} -> {after}'
+    return {'ok': restart.get('ok', False),
+            'text': f'Deployed {branch} ({moved}). ' + restart.get('text', '')}
 
 
 # docker-compose v1.29.2 (required on this box — see [[reference_logger_api_ops]])
@@ -7276,7 +7291,11 @@ def get_letta_id(agent_cfg):
         return agent_cfg['id']
     return _resolve_letta_id(agent_cfg['name'])
 
-def letta_messages(agent_id, limit=200):
+def letta_messages(
+    agent_id: str,
+    limit: int = 200,
+    gateway: ILettaGateway | None = None,
+) -> list[dict[str, object]]:
     """Fetch all message types for an agent from the Letta API.
 
     Backs the Messages/Thoughts/Tool Calls tabs. Uses a longer-than-default
@@ -7287,10 +7306,15 @@ def letta_messages(agent_id, limit=200):
     even though the agent had messages. 25s keeps this under the browser's
     30s fetch abort while giving the slow relay path room to finish.
     """
-    data = letta_get(f'/v1/agents/{agent_id}/messages?limit={limit}', timeout=25)
-    if not data:
-        return []
-    return data if isinstance(data, list) else data.get('messages', data.get('results', []))
+    message_gateway = gateway or _LETTA_GATEWAY
+    return [
+        message.to_legacy()
+        for message in message_gateway.get_agent_messages(
+            agent_id,
+            limit=limit,
+            timeout=25,
+        )
+    ]
 
 def _msg_date(m):
     """Return the best available timestamp string for a Letta message."""
@@ -8014,7 +8038,14 @@ def ssh_test(cfg, timeout=SSH_CONNECT_TIMEOUT):
     """Run a real `ssh ... echo CONNECTED` round trip against cfg. Returns {ok, text}."""
     target = f"{cfg['user']}@{cfg['host']}"
     cmd = ['ssh', '-o', f'ConnectTimeout={timeout}', '-o', 'BatchMode=yes',
-           '-o', 'StrictHostKeyChecking=accept-new', target, 'echo CONNECTED && hostname']
+           '-o', 'StrictHostKeyChecking=accept-new']
+    identity_files = cfg.get('identity_files') or (cfg.get('identity_file', ''),)
+    for configured_identity in identity_files:
+        identity_file = os.path.expanduser(configured_identity)
+        if identity_file and os.path.isfile(identity_file):
+            cmd.extend(['-o', 'IdentitiesOnly=yes', '-i', identity_file])
+            break
+    cmd.extend([target, 'echo CONNECTED && hostname'])
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 10)
         out_lines = result.stdout.strip().splitlines()
@@ -10159,13 +10190,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 since_ts = 0.0
             return self.json_response(get_stored_expense_events(since_ts))
 
-        if path == '/api/intake-state':
-            # Opaque, deterministic snapshot token from the injected event-store
-            # interface. The browser does not inspect persistence details; it
-            # only reloads live intake views when this value changes.
-            return self.json_response({
-                'token': _get_intake_event_store().snapshot(),
-            })
+        # Fail-loud intake-halt state — IntakeHaltAlert polls this and raises a
+        # full-screen "cannot continue" modal while a halt is active.
+        if path == '/api/intake-halt':
+            return self.json_response(read_intake_halt())
 
         # Statements quarantined in bank_statements/_needs_review/ — the Scanner
         # screen polls this and pops a dialog for each one.
@@ -10460,6 +10488,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     result = start_frita_executor()
                     return self.json_response(result)
 
+                if action == 'deploy' and server == 'dashboard':
+                    # Keyboard-free deploy: pull the current branch + self-restart.
+                    result = deploy_dashboard()
+                    return self.json_response(result)
+
                 if action in ('start', 'restart') and server == 'dashboard':
                     result = restart_dashboard_server()
                     return self.json_response(result)
@@ -10565,6 +10598,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return self.error_response('Invalid JSON', 400)
             result = record_intake_status(data)
             return self.json_response(result)
+
+        if path == '/api/intake-halt':
+            try:
+                data = json.loads(body)
+            except json.JSONDecodeError:
+                return self.error_response('Invalid JSON', 400)
+            return self.json_response(record_intake_halt(data))
+
+        if path == '/api/intake-halt-ack':
+            return self.json_response(acknowledge_intake_halt())
 
         if path == '/api/route-detect':
             try:
