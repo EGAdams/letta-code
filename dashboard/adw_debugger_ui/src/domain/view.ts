@@ -31,6 +31,7 @@ export interface DebuggerView {
   lines: LogLine[];
   filterLabel: string;
   phaseSelected: boolean;
+  failureDetail: string;
   clearLabel: string;
   clearDisabledReason: string;
   connection: ConnectionState;
@@ -134,9 +135,22 @@ const RUNNER_STATUS: Record<RunStatus, PhaseStatus> = {
   interrupted: "stalled",
 };
 
+function hasRunFailure(run: RunState): boolean {
+  return Boolean(run.failure) || run.status === "fail";
+}
+
+function hasUnattributedFailure(run: RunState): boolean {
+  return (
+    hasRunFailure(run) &&
+    !Object.values(run.phases).some((phase) => phase.outcome === "fail")
+  );
+}
+
 /** The ADW itself, drawn as the left-most participant. */
 function runnerColumn(run: RunState, now: number): DiagramColumn {
-  const status = RUNNER_STATUS[run.status] ?? "waiting";
+  const status = hasRunFailure(run)
+    ? "fail"
+    : (RUNNER_STATUS[run.status] ?? "waiting");
   const startedMs = Date.parse(run.startedAt) || 0;
   const endedMs = run.endedAt ? Date.parse(run.endedAt) || now : now;
   return {
@@ -145,7 +159,7 @@ function runnerColumn(run: RunState, now: number): DiagramColumn {
     name: run.adwName,
     attempt: null,
     status,
-    statusLabel: LABEL[status],
+    statusLabel: hasUnattributedFailure(run) ? "Run failed" : LABEL[status],
     detail: elapsed(startedMs, endedMs),
     purpose: `ADW run ${run.runId}: starts each phase and receives its outcome`,
     selected: false,
@@ -180,7 +194,8 @@ export function diagramFor(
       ),
       kind: "phase" as const,
     }));
-  if (phases.length === 0) return { runId: run.runId, columns: [], rows: [] };
+  if (phases.length === 0 && !hasRunFailure(run))
+    return { runId: run.runId, columns: [], rows: [] };
   const columns: DiagramColumn[] = [runnerColumn(run, now), ...phases];
   const index = new Map(
     columns.map((column, position) => [column.instanceId, position]),
@@ -196,6 +211,7 @@ export function diagramFor(
     to: index.get(arrow.to)!,
     text: arrow.text,
     dashed: arrow.dashed,
+    failed: arrow.failed,
     kind: arrow.kind,
     elapsed: offset(runStartMs, arrow.at),
   }));
@@ -242,7 +258,7 @@ export function headline(run: RunState | undefined): string {
   const step = (phase: PhaseState) =>
     `step ${phases.indexOf(phase) + 1} of ${total}, ${phase.name.replace(/_/g, " ")}`;
   const plural = (count: number) => `${count} step${count === 1 ? "" : "s"}`;
-  switch (run.status) {
+  switch (hasRunFailure(run) ? "fail" : run.status) {
     case "running":
       if (current) return `Running now: ${name} -- ${step(current)}`;
       if (total === 0) return `Running now: ${name} -- starting up`;
@@ -272,7 +288,40 @@ export function describe(
     filter.mode === "phase"
       ? state.runs[filter.runId]?.phases[filter.instanceId]
       : undefined;
+  const failure =
+    run && filter.mode === "all" && hasUnattributedFailure(run)
+      ? (run.failure ??
+        run.recordedError ?? {
+          detail: "",
+          recorded_at: run.endedAt,
+          agent: "",
+        })
+      : undefined;
+  const failureDetail =
+    run && phase?.outcome === "fail"
+      ? [
+          phase.errorAt ||
+            (phase.endedAt ? new Date(phase.endedAt).toISOString() : ""),
+          run.runId,
+          run.adwName,
+          phase.name,
+          phase.error || "No step error detail was recorded.",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : run && failure
+        ? [
+            failure.recorded_at || run.endedAt,
+            run.runId,
+            run.adwName,
+            failure.agent,
+            failure.detail || "No run failure reason was recorded.",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "";
   return {
+    failureDetail,
     headline: headline(run),
     modeLabel: MODE_LABEL[mode],
     filterLabel:

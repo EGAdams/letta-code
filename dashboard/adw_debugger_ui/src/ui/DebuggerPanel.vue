@@ -79,7 +79,7 @@ const LEGEND = [
       </span>
     </div>
 
-    <LogPane :lines="view.lines" :label="`ADW events — ${view.filterLabel}`" :tall="view.phaseSelected" />
+    <LogPane :lines="view.lines" :label="`ADW events — ${view.filterLabel}`" :failure-detail="view.failureDetail" :tall="view.phaseSelected" />
 
     <SupervisorPane v-if="view.supervisor.available" :supervisor="view.supervisor"
                     @machine="props.controller.selectSupervisorMachine($event)"

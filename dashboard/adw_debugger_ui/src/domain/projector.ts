@@ -27,6 +27,7 @@ function newRun(run: DebugRun): RunState {
     status: run.status,
     startedAt: run.started_at,
     endedAt: run.ended_at,
+    failure: run.failure,
     phases: {},
     instanceOfPhase: {},
     arrows: [],
@@ -56,6 +57,7 @@ function newPhase(event: DebugEvent, instanceId: string): PhaseState {
     waitReason: "",
     cleanup: "",
     error: "",
+    errorAt: "",
   };
 }
 
@@ -78,6 +80,9 @@ function bind(run: RunState, event: DebugEvent): PhaseState {
       standIn.lastProgressAt,
     );
     phase.outcome = phase.outcome ?? standIn.outcome;
+    phase.endedAt = phase.endedAt || standIn.endedAt;
+    phase.error = phase.error || standIn.error;
+    phase.errorAt = phase.errorAt || standIn.errorAt;
     delete run.phases[event.phase_id];
     renameColumn(run, event.phase_id, instanceId);
   }
@@ -104,6 +109,7 @@ function pushArrow(
     to,
     text,
     dashed,
+    failed: event.kind === "phase_end" && event.status === "fail",
   });
 }
 
@@ -145,7 +151,15 @@ function seconds(fromMs: number, toMs: number): string {
 function applyEvent(run: RunState, event: DebugEvent): void {
   const at = Date.parse(event.recorded_at) || 0;
   const instanceId = instanceFor(run, event);
-  if (!instanceId) return; // a run-level line: terminal only
+  if (!instanceId) {
+    if (event.kind === "error" && event.message)
+      run.recordedError = {
+        detail: event.message,
+        recorded_at: event.recorded_at,
+        agent: "",
+      };
+    return;
+  }
   let phase: PhaseState;
   if (event.kind === "bound") {
     phase = bind(run, event);
@@ -167,6 +181,7 @@ function applyEvent(run: RunState, event: DebugEvent): void {
     if (!phase.started && phase.outcome === null) phase.abandoned = true;
   } else if (event.kind === "error") {
     phase.error = event.message;
+    phase.errorAt = event.recorded_at;
   }
   if (phase.outcome !== null || phase.abandoned) {
     // a late event never reopens a finished phase
@@ -233,7 +248,12 @@ export function project(state: DebuggerState, page: FeedPage): DebuggerState {
   const runsChanged = page.runs.some((run) => {
     const known = state.runs[run.run_id];
     return (
-      !known || known.status !== run.status || known.endedAt !== run.ended_at
+      !known ||
+      known.status !== run.status ||
+      known.endedAt !== run.ended_at ||
+      known.failure?.detail !== run.failure?.detail ||
+      known.failure?.recorded_at !== run.failure?.recorded_at ||
+      known.failure?.agent !== run.failure?.agent
     );
   });
   if (fresh.length === 0 && !runsChanged) return state;
@@ -244,6 +264,7 @@ export function project(state: DebuggerState, page: FeedPage): DebuggerState {
     const known = next.runs[run.run_id];
     known.status = run.status;
     known.endedAt = run.ended_at;
+    known.failure = run.failure;
     known.executionHost = run.execution_host ?? known.executionHost;
   }
   for (const event of fresh.sort((a, b) => a.cursor - b.cursor)) {

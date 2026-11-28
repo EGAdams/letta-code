@@ -1,5 +1,5 @@
 // The debugger's state: plain data, produced only by the projector.
-import type { RunStatus } from "../contracts";
+import type { RunFailure, RunStatus } from "../contracts";
 
 export interface PhaseState {
   instanceId: string;
@@ -21,6 +21,7 @@ export interface PhaseState {
   waitReason: string;
   cleanup: string;
   error: string;
+  errorAt: string;
 }
 
 /** The ADW itself: the participant that starts each phase and receives its outcome. */
@@ -36,6 +37,7 @@ export interface ArrowState {
   to: string;
   text: string;
   dashed: boolean;
+  failed: boolean;
 }
 
 export interface LogLine {
@@ -55,6 +57,8 @@ export interface RunState {
   status: RunStatus;
   startedAt: string;
   endedAt: string | null;
+  failure?: RunFailure;
+  recordedError?: RunFailure;
   phases: Record<string, PhaseState>;
   instanceOfPhase: Record<string, string>;
   arrows: ArrowState[];
