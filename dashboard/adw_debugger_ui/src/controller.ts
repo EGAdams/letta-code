@@ -271,7 +271,7 @@ export class DebuggerController {
     return {
       runId: run?.runId ?? null,
       adwName: run?.adwName ?? "",
-      runStatus: run?.status ?? null,
+      runStatus: run?.failure ? "fail" : (run?.status ?? null),
       mode,
       diagram: rendered.model,
       lines: linesFor(this.state, this.filter, this.deps.cleared),

@@ -8,7 +8,10 @@ import { PollingEventSource } from "../src/infra/polling-event-source";
 import { LastGoodDiagramRenderer } from "../src/infra/safe-renderer";
 import RunSequencePanel from "../src/ui/RunSequencePanel.vue";
 import {
+  at,
   constructed,
+  ended,
+  ev,
   FakeClock,
   FakeTimer,
   ManualSource,
@@ -85,6 +88,142 @@ describe("one-run embed", () => {
 
     await phase("b").trigger("click");
     expect(popup().exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("opens the failed return arrow with the recorded step error", async () => {
+    const { source, controller } = embedded("failed-step");
+    const id = "failed-step";
+    source.push(
+      page(
+        [{ ...run(id, "fail"), ended_at: at(3) }],
+        [
+          ...started(id, "check", "check_result", 1, 1),
+          ev(id, "error", {
+            phase_id: `${id}_01_check_result`,
+            phase_name: "check_result",
+            message: "Fixture rejected the result",
+            t: 2,
+          }),
+          ...ended(id, "check", "check_result", 1, "fail", 3),
+        ],
+      ),
+    );
+    const wrapper = mount(RunSequencePanel, { props: { controller } });
+    expect(
+      wrapper
+        .find('.sd-titles-top [data-participant="phase"]')
+        .attributes("data-status"),
+    ).toBe("fail");
+    expect(wrapper.findAll('.sd-message[data-status="fail"]')).toHaveLength(1);
+    await wrapper
+      .get('.sd-message[data-status="fail"] button')
+      .trigger("click");
+    const detail = wrapper
+      .get('[data-field="popup"] .adwdbg-failure-detail')
+      .text();
+    for (const field of [
+      at(2),
+      id,
+      "adw_debug_pilot",
+      "check_result",
+      "Fixture rejected the result",
+    ]) {
+      expect(detail).toContain(field);
+    }
+    wrapper.unmount();
+  });
+
+  it.each([true, false])(
+    "keeps a historical run-level failure selected (recorded reason: %s)",
+    async (recorded) => {
+      const id = "historical";
+      const { source, controller } = embedded(id);
+      const terminal = {
+        ...run(id, recorded ? "success" : "fail"),
+        ended_at: at(3),
+      };
+      const wrapper = mount(RunSequencePanel, { props: { controller } });
+      source.push(
+        page(
+          [terminal],
+          [
+            ...started(id, "saved", "saved_result", 1, 1),
+            ...ended(id, "saved", "saved_result", 1, "pass", 2),
+          ],
+        ),
+      );
+      source.push(
+        page(
+          [
+            {
+              ...terminal,
+              ...(recorded && {
+                failure: {
+                  recorded_at: at(3),
+                  detail: "Fixture task rejected",
+                  agent: "fixture-agent",
+                },
+              }),
+            },
+            run("new-live", "running", 4),
+          ],
+          [],
+        ),
+      );
+      await wrapper.vm.$nextTick();
+      const marker = wrapper.get('.sd-titles-top [data-participant="runner"]');
+      expect(marker.attributes("data-status")).toBe("fail");
+      expect(marker.text()).toContain("Run failed");
+      expect(
+        wrapper
+          .get('.sd-titles-top [data-participant="phase"]')
+          .attributes("data-status"),
+      ).toBe("pass");
+      expect(wrapper.findAll('.sd-message[data-status="fail"]')).toHaveLength(
+        0,
+      );
+      await marker.trigger("click");
+      const detail = wrapper
+        .get('[data-field="popup"] .adwdbg-failure-detail')
+        .text();
+      expect(detail).toContain(id);
+      expect(detail).toContain(at(3));
+      expect(detail).toContain(
+        recorded
+          ? "Fixture task rejected"
+          : "No run failure reason was recorded.",
+      );
+      if (recorded) expect(detail).toContain("fixture-agent");
+      source.push(page([run("newer-live", "running", 5)], []));
+      await wrapper.vm.$nextTick();
+      expect(
+        wrapper.get('[data-field="popup"] .adwdbg-failure-detail').text(),
+      ).toBe(detail);
+      wrapper.unmount();
+    },
+  );
+
+  it("shows a clickable run failure before any phase starts", async () => {
+    const { source, controller } = embedded("empty-failure");
+    source.push(
+      page(
+        [run("empty-failure", "fail")],
+        [
+          ev("empty-failure", "error", {
+            message: "Fixture startup failed",
+            t: 2,
+          }),
+        ],
+      ),
+    );
+    const wrapper = mount(RunSequencePanel, { props: { controller } });
+    await wrapper
+      .get('.sd-titles-top [data-participant="runner"][data-status="fail"]')
+      .trigger("click");
+    expect(wrapper.get(".adwdbg-failure-detail").text()).toContain(
+      "Fixture startup failed",
+    );
     wrapper.unmount();
   });
 

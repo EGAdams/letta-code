@@ -5,7 +5,7 @@
 import { nextTick, ref, watch } from 'vue'
 import type { LogLine } from '../domain/state'
 
-const props = defineProps<{ lines: LogLine[]; label: string; tall: boolean }>()
+const props = defineProps<{ lines: LogLine[]; label: string; tall: boolean; failureDetail?: string }>()
 const host = ref<HTMLElement | null>(null)
 const following = ref(true)
 
@@ -27,6 +27,7 @@ watch(() => props.lines.length, async () => {
       <span class="adwdbg-log-label">{{ label }}</span>
       <span>{{ lines.length }} line{{ lines.length === 1 ? '' : 's' }}{{ following ? '' : ' · paused (scroll to bottom to follow)' }}</span>
     </div>
+    <div v-if="failureDetail" class="adwdbg-log-line adwdbg-failure-detail">{{ failureDetail }}</div>
     <div ref="host" class="adwdbg-log-lines" :class="{ 'adwdbg-log-tall': tall }" role="log" @scroll="onScroll">
       <div v-if="lines.length === 0" class="adwdbg-log-empty">No ADW events to show.</div>
       <div v-for="line in lines" :key="line.eventId" class="adwdbg-log-line" :data-kind="line.kind"
@@ -44,5 +45,6 @@ watch(() => props.lines.length, async () => {
   font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace; }
 .adwdbg-log-lines.adwdbg-log-tall { height: 60vh; }
 .adwdbg-log-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.adwdbg-failure-detail { padding: 8px 12px; color: #ffa5a5; border-bottom: 1px solid #633; }
 .adwdbg-log-empty { color: #888; }
 </style>

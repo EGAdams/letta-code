@@ -63,7 +63,7 @@ function close(): void {
       </p>
       <div v-if="open" class="adwseq-popup" data-field="popup" role="dialog" :aria-label="view.filterLabel">
         <button type="button" class="adwseq-close" aria-label="Close console" @click="close()">×</button>
-        <LogPane :lines="view.lines" :label="view.filterLabel" :tall="false" />
+        <LogPane :lines="view.lines" :label="view.filterLabel" :failure-detail="view.failureDetail" :tall="false" />
       </div>
     </div>
   </section>

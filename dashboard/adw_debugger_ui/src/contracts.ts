@@ -28,7 +28,14 @@ export interface DebugEvent {
   payload?: Record<string, unknown>;
 }
 
+export interface RunFailure {
+  detail: string;
+  recorded_at: string;
+  agent: string;
+}
+
 export interface DebugRun {
+  failure?: RunFailure;
   run_id: string;
   adw_name: string;
   status: RunStatus;
@@ -164,6 +171,7 @@ export interface DiagramRow {
   text: string;
   dashed: boolean;
   kind: string;
+  failed?: boolean;
   /** Time since the run started, for the left-hand axis ("+120 ms"). */
   elapsed?: string;
 }

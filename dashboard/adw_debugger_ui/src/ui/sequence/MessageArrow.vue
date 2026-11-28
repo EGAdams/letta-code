@@ -8,6 +8,8 @@ import { columnCentre, columnShare, direction, ROW_HEIGHT, rowY } from './geomet
 
 const props = defineProps<{ row: DiagramRow; index: number; count: number }>()
 
+const emit = defineEmits<{ select: [] }>()
+
 const way = computed(() => direction(props.row.from, props.row.to))
 
 const style = computed(() => {
@@ -26,8 +28,11 @@ const style = computed(() => {
 
 <template>
   <div class="sd-message" :class="[`sd-${way}`, { 'sd-dashed': row.dashed }]" :data-kind="row.kind"
-       :data-row="index" :style="style">
-    <div class="sd-label" :title="row.text"><span class="sd-label-text">{{ row.text }}</span></div>
-    <div class="sd-line"><span class="sd-head" /></div>
+       :data-status="row.failed ? 'fail' : undefined" :data-row="index" :style="style">
+    <div class="sd-label" :title="row.text">
+      <button v-if="row.failed" class="sd-label-text sd-failed-arrow" type="button" @click="emit('select')">{{ row.text }}</button>
+      <span v-else class="sd-label-text">{{ row.text }}</span>
+    </div>
+    <div class="sd-line" aria-hidden="true" @click="row.failed && emit('select')"><span class="sd-head" /></div>
   </div>
 </template>

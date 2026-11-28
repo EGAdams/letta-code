@@ -68,7 +68,8 @@ function select(column: DiagramColumn): void {
             <div class="sd-plot" :style="{ left: `${AXIS_WIDTH}px` }">
               <Lifeline v-for="(column, index) in model.columns" :key="column.instanceId" :column="column"
                         :centre="columnCentre(index, count)" :rows="rowCount" />
-              <MessageArrow v-for="(row, index) in model.rows" :key="row.id" :row="row" :index="index" :count="count" />
+              <MessageArrow v-for="(row, index) in model.rows" :key="row.id" :row="row" :index="index" :count="count"
+                            @select="select(model.columns[row.from])" />
             </div>
           </div>
         </div>
@@ -136,6 +137,10 @@ function select(column: DiagramColumn): void {
   text-overflow: ellipsis; pointer-events: auto; }
 .sd-label-text { position: relative; z-index: 1; padding: 0 3px; background: #fff; border-radius: 3px; }
 .sd-line { position: absolute; left: 6px; right: 6px; top: 62%; border-top: 1.5px solid #1b1f24; }
+.sd-message[data-status="fail"] .sd-line { border-top-color: #d32f2f; border-top-width: 3px; cursor: pointer; pointer-events: auto; }
+.sd-message[data-status="fail"].sd-left .sd-head { border-right-color: #d32f2f; }
+.sd-message[data-status="fail"].sd-right .sd-head { border-left-color: #d32f2f; }
+.sd-failed-arrow { cursor: pointer; color: #b71c1c; font-weight: 700; border: 0; }
 .sd-dashed .sd-line { border-top-style: dashed; }
 .sd-head { position: absolute; top: -5.5px; width: 0; height: 0; border: 5px solid transparent; }
 .sd-right .sd-head { right: -1px; border-left: 8px solid #1b1f24; border-right-width: 0; }
