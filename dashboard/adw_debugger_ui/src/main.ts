@@ -62,7 +62,7 @@ export function mountAdwDebugger(
       isActive: () =>
         view.classList.contains("active") && doc.visibilityState !== "hidden",
     }),
-    machines: ["", "SQMC", "BATI", "R46"],
+    machines: ["", "SQMC", "BATI", "R46", "DAD"],
   });
   const app: App = createApp(DebuggerPanel, { controller });
   app.mount(host);

@@ -25,7 +25,7 @@ function pick(event: Event, name: 'machine' | 'agent'): void {
       <strong>Supervisors</strong>
       <label class="adwdbg-note">Machine
         <select data-field="supervisor-machine" :value="supervisor.machine" @change="pick($event, 'machine')">
-          <option v-for="name in supervisor.machines" :key="name" :value="name">{{ name || 'This machine' }}</option>
+          <option v-for="name in supervisor.machines" :key="name" :value="name">{{ name === 'DAD' ? "Dad's computer" : name || 'This machine' }}</option>
         </select>
       </label>
       <label class="adwdbg-note">Agent
