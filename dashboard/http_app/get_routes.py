@@ -670,6 +670,22 @@ class GetRoutesMixin:
             self.wfile.write(data)
             return
 
+        if path == srv.RECENTLY_STORED_PATH:
+            try:
+                body = srv.build_recently_stored_html()
+            except Exception as e:
+                from html import escape as _esc
+                body = ('<!doctype html><meta charset="utf-8"><body>'
+                        '<pre>Recently Stored build error: %s</pre>' % _esc(str(e)))
+            data = body.encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
         if path == srv.RECENT_REPORT_PATH:
             try:
                 body = srv.build_recent_report_html()

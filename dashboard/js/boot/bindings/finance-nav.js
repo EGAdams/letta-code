@@ -60,6 +60,14 @@ export function bindFinanceNav({ doc, http, nav, viewNav, RF, AM, scanners }) {
       RF.openRecentReport();
       return;
     }
+    if (tab.dataset.recentTransactions) {
+      RF.openRecentTransactions();
+      return;
+    }
+    if (tab.dataset.recentlyStored) {
+      RF.openRecentlyStored();
+      return;
+    }
     if (tab.dataset.scanner) {
       RF.openScannerReport(tab.dataset.scanner);
       return;

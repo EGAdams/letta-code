@@ -856,6 +856,16 @@ def build_recent_intake_html(intake):
         _intake_report_builder_deps(), intake)
 
 
+RECENTLY_STORED_PATH = '/recently_stored.html'
+
+
+def build_recently_stored_html():
+    """Body for GET /recently_stored.html: the expenses Recent Transactions runs stored, to verify."""
+    from finance import recently_stored as _recently_stored
+    from paths import ADW_GENERATED_DIR
+    return _recently_stored.build_recently_stored_html(ADW_GENERATED_DIR, build_recent_intake_html)
+
+
 def build_recent_report_html():
     """Body for GET /recent_report.html. Two shapes:
       - report mode: the current most-recent report.html with a <base href>
