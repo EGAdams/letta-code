@@ -1392,6 +1392,53 @@ describe("RolFinanceReportsController", () => {
     expect(adwTab.classList.contains("hidden")).toBe(false);
   });
 
+  test("Recent Transactions sits right after Recent Report and opens the ADW's page", async () => {
+    const ctx = setup([]);
+    await ctx.rf.openReports();
+    const tabs = ctx.nav.children.map((t) => t.textContent);
+    expect(tabs.indexOf("Recent Transactions")).toBe(
+      tabs.indexOf("Recent Report") + 1,
+    );
+
+    ctx.rf.openRecentTransactions();
+    expect(ctx.activated.at(-1)).toBe("rol-finance-report-recent-transactions");
+    const view = ctx.viewsContainer.querySelector(
+      "#rol-finance-report-recent-transactions",
+    );
+    expect(view.innerHTML).toContain("/adw_generated/recent_transactions.html");
+    expect(
+      ctx.nav
+        .querySelector(".tab[data-recent-transactions]")
+        .classList.contains("active"),
+    ).toBe(true);
+    ctx.rf.openRecentTransactions();
+    expect(
+      ctx.viewsContainer.querySelectorAll(
+        "#rol-finance-report-recent-transactions",
+      ).length,
+    ).toBe(1);
+  });
+
+  test("Recently Stored follows Recent Transactions and opens the verification page", async () => {
+    const ctx = setup([]);
+    await ctx.rf.openReports();
+    const tabs = ctx.nav.children.map((t) => t.textContent);
+    expect(tabs.indexOf("Recently Stored")).toBe(
+      tabs.indexOf("Recent Transactions") + 1,
+    );
+    ctx.rf.openRecentlyStored();
+    expect(ctx.activated.at(-1)).toBe("rol-finance-report-recently-stored");
+    expect(
+      ctx.viewsContainer.querySelector("#rol-finance-report-recently-stored")
+        .innerHTML,
+    ).toContain("/recently_stored.html");
+    ctx.rf.openRecentlyStored();
+    expect(
+      ctx.viewsContainer.querySelectorAll("#rol-finance-report-recently-stored")
+        .length,
+    ).toBe(1);
+  });
+
   test("loadScannerReportInto gives Scanners-page aliases the same live report view", () => {
     const ctx = setup([]);
     const iframe = ctx.doc.createElement("iframe");

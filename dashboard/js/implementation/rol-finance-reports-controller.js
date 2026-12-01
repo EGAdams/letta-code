@@ -8,7 +8,7 @@ import { describePipelineStage } from "./document-pipeline-controller.js";
  * open, and deactivated together whenever another tab takes over.
  */
 const VIEW_TABS =
-  ".tab[data-recent-report], .tab[data-scanner], .tab[data-adw-generated]";
+  ".tab[data-recent-report], .tab[data-recent-transactions], .tab[data-recently-stored], .tab[data-scanner], .tab[data-adw-generated]";
 
 /**
  * @typedef {Object} RolFinanceReport
@@ -72,6 +72,8 @@ export class RolFinanceReportsController {
     receiptLookupEndpoint = "/api/receipt-lookup",
     recentScansLimit = 5,
     recentReportUrl = "/recent_report.html",
+    recentTransactionsUrl = "/adw_generated/recent_transactions.html",
+    recentlyStoredUrl = "/recently_stored.html",
     adwGeneratedUrl = "/adw_generated/index.html",
     scannerReportUrl = "/scanner_report.html",
     scanners = [
@@ -119,6 +121,8 @@ export class RolFinanceReportsController {
     this._receiptLookupEndpoint = receiptLookupEndpoint;
     this._recentScansLimit = recentScansLimit;
     this._recentReportUrl = recentReportUrl;
+    this._recentTransactionsUrl = recentTransactionsUrl;
+    this._recentlyStoredUrl = recentlyStoredUrl;
     this._adwGeneratedUrl = adwGeneratedUrl;
     this._scannerReportUrl = scannerReportUrl;
     this._scanners = scanners;
@@ -152,6 +156,8 @@ export class RolFinanceReportsController {
     if (!this._monthsBuilt) {
       this.buildMonthsBackTab();
       this.buildRecentReportTab();
+      this.buildRecentTransactionsTab();
+      this.buildRecentlyStoredTab();
       this.buildScannerTabs();
       this.buildAdwGeneratedTab();
       this.buildMonthTabs();
@@ -224,6 +230,82 @@ export class RolFinanceReportsController {
     tab.dataset.recentReport = "1";
     tab.textContent = "Recent Report";
     this._nav.appendChild(tab);
+  }
+
+  /** Inject the "Recent Transactions" tab (once), right after Recent Report. */
+  buildRecentTransactionsTab() {
+    const tab = this._doc.createElement("button");
+    tab.type = "button";
+    tab.className = "tab recent-transactions-tab";
+    tab.dataset.recentTransactions = "1";
+    tab.textContent = "Recent Transactions";
+    this._nav.appendChild(tab);
+  }
+
+  /** Inject the "Recently Stored" tab (once), right after Recent Transactions. */
+  buildRecentlyStoredTab() {
+    const tab = this._doc.createElement("button");
+    tab.type = "button";
+    tab.className = "tab recently-stored-tab";
+    tab.dataset.recentlyStored = "1";
+    tab.textContent = "Recently Stored";
+    this._nav.appendChild(tab);
+  }
+
+  /**
+   * Open the Recently Stored view: an iframe over /recently_stored.html -- every expense a Recent
+   * Transactions run stored, in the same Verified Transactions table and category picker as Recent
+   * Report, so a person can check each one and mark it verified. Collapsed to that table on load and
+   * rebuilt on every open.
+   */
+  openRecentlyStored() {
+    this._activateViewTab(".tab[data-recently-stored]");
+
+    const stale = this._viewsContainer.querySelector(
+      "#rol-finance-report-recently-stored",
+    );
+    if (stale) stale.remove();
+    const view = this._doc.createElement("section");
+    view.id = "rol-finance-report-recently-stored";
+    view.className = "view";
+    view.insertAdjacentHTML(
+      "beforeend",
+      `<iframe class="plan-frame" src="${TextUtils.esc(this._recentlyStoredUrl)}"></iframe>`,
+    );
+    const iframe = view.querySelector("iframe");
+    if (iframe) {
+      iframe.addEventListener("load", () =>
+        this.showOnlyVerifiedTransactions(iframe),
+      );
+    }
+    this._viewsContainer.appendChild(view);
+    this._activateView("rol-finance-report-recently-stored");
+  }
+
+  /**
+   * Open the Recent Transactions view: an iframe over the page the
+   * adw_interface_recent_transactions.py ADW writes into ADW Generated -- the
+   * debits Cashy read off a bank's activity page and took through Mazda's
+   * statement store, tagged with the organization they went to. Shown whole
+   * (it is a list, not a statement report) and rebuilt on every open so a run
+   * since the last visit is what appears.
+   */
+  openRecentTransactions() {
+    this._activateViewTab(".tab[data-recent-transactions]");
+
+    const stale = this._viewsContainer.querySelector(
+      "#rol-finance-report-recent-transactions",
+    );
+    if (stale) stale.remove();
+    const view = this._doc.createElement("section");
+    view.id = "rol-finance-report-recent-transactions";
+    view.className = "view";
+    view.insertAdjacentHTML(
+      "beforeend",
+      `<iframe class="plan-frame" src="${TextUtils.esc(this._recentTransactionsUrl)}"></iframe>`,
+    );
+    this._viewsContainer.appendChild(view);
+    this._activateView("rol-finance-report-recent-transactions");
   }
 
   /**
