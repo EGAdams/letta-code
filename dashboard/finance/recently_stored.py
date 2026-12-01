@@ -6,6 +6,11 @@ Verified Transactions card of a 2025 statement verification report (e.g. Bank 62
 stylesheet, the same three columns (Description | Signed Amount | Date), the same row markup. server.py
 then runs it through the same human-verified hydration and category picker it applies to every report.html,
 so clicking a row works here exactly as it does there.
+
+A ledger entry may carry a `warning` (Mazda stored the row, but it looks like another expense -- e.g. two DTE
+bills of $106.94 on one day, ACCT ...0544 and ...0020). That row gets a small yellow note in its upper-right
+corner, like an Excel comment, and hovering it shows the text. It sits just left of the corner itself, which the
+picker's blue scanned-statement triangle already uses.
 """
 
 from __future__ import annotations
@@ -55,6 +60,14 @@ REPORT_CSS = """
     /* Verified Transactions: click a row for its Vendor Key */
     #verified-transactions tbody tr { cursor: pointer; }
     #verified-transactions tbody tr:hover { outline: 2px solid #2563eb; outline-offset: -2px; }
+    /* A warning: an Excel-comment-like yellow note in the row's upper right; hover shows the comment. */
+    #verified-transactions td.has-warning { position: relative; padding-right: 34px; }
+    #verified-transactions .warning-note { position: absolute; top: 3px; right: 13px; width: 15px; height: 11px;
+      background: #ffe94d; border: 1px solid #b8860b; box-shadow: 1px 1px 0 rgba(0,0,0,.25); }
+    #verified-transactions .warning-text { display: none; position: absolute; top: 16px; right: 13px; z-index: 50;
+      width: 300px; padding: 6px 8px; background: #ffffe1; color: #000; border: 1px solid #767676;
+      box-shadow: 2px 2px 4px rgba(0,0,0,.3); font-size: .85rem; white-space: normal; text-align: left; }
+    #verified-transactions td.has-warning:hover .warning-text { display: block; }
 """
 
 
@@ -81,8 +94,13 @@ def _esc(value: object) -> str:
     return _html.escape(str(value if value is not None else ''), quote=True)
 
 
-def row_html(row: dict) -> str:
-    """One Verified Transactions row, in the report's markup."""
+def warnings_by_id(directory: str) -> dict[int, str]:
+    """The warning each recorded expense carries, if any."""
+    return {int(e['id']): str(e['warning']) for e in read_ledger(directory) if e.get('warning')}
+
+
+def row_html(row: dict, warning: str = '') -> str:
+    """One Verified Transactions row, in the report's markup; a warning adds the yellow note to its last cell."""
     signed = signed_amount(row.get('amount') or '')
     category = row.get('reporting_category') or 'Uncategorized'
     return (
@@ -93,12 +111,17 @@ def row_html(row: dict) -> str:
         f'onclick="openCategoryPicker(this)" class="{_esc(row.get("cat_class") or "cat-uncategorized")}" '
         f'data-category-id="{_esc(row.get("category_id") or "")}" data-category-name="{_esc(category)}" '
         f'data-reporting-category="{_esc(category)}">'
-        f'<td>{_esc(row.get("description"))}</td><td>{_esc(signed)}</td><td>{_esc(row.get("date"))}</td></tr>')
+        f'<td>{_esc(row.get("description"))}</td><td>{_esc(signed)}</td>'
+        + (f'<td class="has-warning" data-warning="{_esc(warning)}">{_esc(row.get("date"))}'
+           f'<span class="warning-note" title="{_esc(warning)}" aria-label="Warning"></span>'
+           f'<span class="warning-text">{_esc(warning)}</span></td></tr>'
+           if warning else f'<td>{_esc(row.get("date"))}</td></tr>'))
 
 
-def report_html(rows: list[dict]) -> str:
+def report_html(rows: list[dict], warnings: dict[int, str] | None = None) -> str:
     """The whole page: one report card holding the Verified Transactions table."""
-    body = ''.join(row_html(r) for r in rows) or (
+    warnings = warnings or {}
+    body = ''.join(row_html(r, warnings.get(int(r.get('id') or 0), '')) for r in rows) or (
         '<tr><td colspan="3" class="muted">No transaction has been stored by a Recent Transactions run yet.</td></tr>')
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
@@ -106,7 +129,7 @@ def report_html(rows: list[dict]) -> str:
         f'<title>{_esc(TITLE)}</title>\n<style>{REPORT_CSS}  </style></head><body><main class="page">\n'
         '<section class="card"><h2>Verified Transactions</h2><p class="muted">'
         f'The {len(rows)} debits Cashy read from the bank and stored, oldest first. Click a row to '
-        'recategorize it or mark it verified.</p><table id="verified-transactions"><thead><tr>'
+        'recategorize it or mark it verified. A yellow note in a row\'s corner is a warning: hover it to read why.</p><table id="verified-transactions"><thead><tr>'
         '<th>Description</th><th class="number">Signed Amount</th><th>Date</th></tr></thead><tbody>'
         f'{body}</tbody></table></section>\n</main>\n</body></html>\n')
 
@@ -116,4 +139,4 @@ def build_recently_stored_html(directory: str, fetch_rows: Callable[[list[int]],
     """The page for every recorded id; `finish` adds the verified markers and the category picker."""
     ids = [int(e['id']) for e in read_ledger(directory)]
     rows = fetch_rows(ids) if ids else []
-    return finish(report_html(rows))
+    return finish(report_html(rows, warnings_by_id(directory)))

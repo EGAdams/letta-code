@@ -30,3 +30,15 @@ def test_page_is_laid_out_like_the_statement_report(tmp_path):
     assert '<td>Check # 11247</td><td>-$1,401.49</td><td>2026-11-10</td>' in html
     assert 'class="cat-uncategorized"' in html and 'onclick="openCategoryPicker(this)"' in html
     assert 'th,td { border-bottom:1px solid var(--line)' in html
+
+
+def test_a_warned_row_gets_the_yellow_note_and_its_text(tmp_path):
+    _ledger(tmp_path, [{'id': 3486, 'warning': 'Same day <and> amount as 3510'}, {'id': 3510}])
+    rows = [{'id': 3486, 'date': '2026-11-27', 'amount': '106.94', 'description': 'DTE 0020'},
+            {'id': 3510, 'date': '2026-11-27', 'amount': '106.94', 'description': 'DTE 0544'}]
+    html = recently_stored.build_recently_stored_html(str(tmp_path), lambda ids: rows)
+    assert html.count('class="warning-note"') == 1
+    assert ('<td class="has-warning" data-warning="Same day &lt;and&gt; amount as 3510">2026-11-27'
+            '<span class="warning-note"') in html
+    assert '<span class="warning-text">Same day &lt;and&gt; amount as 3510</span>' in html
+    assert '<td>DTE 0544</td><td>-$106.94</td><td>2026-11-27</td></tr>' in html
