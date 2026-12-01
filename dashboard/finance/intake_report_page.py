@@ -91,7 +91,7 @@ def row_actions_html(*, show_edit=True):
             '<div class="vt-action-group">%s</div></td>' % buttons)
 
 
-def transactions_table_html(rows, *, source_document_url='', empty_note='', layout=''):
+def transactions_table_html(rows, *, source_document_url='', empty_note=''):
     """The Verified Transactions table. `rows` are presentation rows (see
     intake_report_model.presentation_rows); an empty list still renders the
     table, carrying `empty_note` so the page says why it is empty.
@@ -102,8 +102,6 @@ def transactions_table_html(rows, *, source_document_url='', empty_note='', layo
     js/implementation/verified-transaction-rows.js, matching how the manual
     entry form and the category picker already split.
     """
-    if layout == 'statement_report':
-        return _statement_report_table_html(rows, empty_note)
     show_edit = len(rows) >= EDIT_NEEDS_SIBLINGS
     trs = []
     for row in rows:
@@ -147,37 +145,6 @@ def transactions_table_html(rows, *, source_document_url='', empty_note='', layo
             '  </div>\n'
             '<script type="module" '
             'src="/js/implementation/verified-transaction-rows.js"></script>\n')
-
-
-def _statement_report_table_html(rows, empty_note):
-    """Verified Transactions laid out as in a bank-statement verification report (e.g. the 2025 Bank 6285
-    PDF 1 report): Description | Signed Amount | Date, outflows negative, uncategorized rows first and
-    then grouped by reporting category. Rows keep the click-to-pick-category/verify behaviour."""
-    def key(row):
-        return (row['cat_class'] != 'cat-uncategorized', row['cat_class'])
-    trs = []
-    for row in sorted(rows, key=key):
-        amount = str(row['amount']).strip()
-        signed = amount if amount.startswith('-') else '-' + amount.lstrip('+')
-        trs.append(
-            '<tr class="%s%s" data-expense-id="%s" data-human-verified="%s" data-is-duplicate="%s" '
-            'data-vendor-key="%s" data-id-light="%s" data-description="%s" data-signed-amount="%s" '
-            'data-date="%s" onclick="openCategoryPicker(this)" title="Click row for Vendor Key">'
-            '<td>%s</td><td class="number">%s</td><td>%s</td></tr>' % (
-                row['cat_class'], ' human-verified' if row.get('human_verified') else '',
-                row['id'], 'true' if row.get('human_verified') else 'false',
-                'true' if row['duplicate'] else 'false',
-                _esc(row['vendor_key'], quote=True), _esc(row.get('id_light') or '', quote=True),
-                _esc(row['description'], quote=True), _esc(signed, quote=True), _esc(row['date'], quote=True),
-                _esc(row['description']), _esc(signed), _esc(row['date'])))
-    body_rows = '\n'.join(trs) or '<tr><td colspan="3" class="muted">%s</td></tr>' % _esc(empty_note)
-    return ('<h2>Verified Transactions</h2>\n'
-            '<p class="muted">Simplified transaction-level view. Click a row to set its category or mark it '
-            'verified.</p>\n'
-            '<table id="verified-transactions">\n'
-            '<thead><tr><th>Description</th><th class="number">Signed Amount</th><th>Date</th></tr></thead>\n'
-            '<tbody>\n' + body_rows + '\n</tbody></table>\n'
-            '<script type="module" src="/js/implementation/verified-transaction-rows.js"></script>\n')
 
 
 def mazda_working_html(progress):
