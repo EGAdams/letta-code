@@ -30,7 +30,7 @@ def intake_for(entries: list[dict]) -> dict:
     """An intake record shaped for build_recent_intake_html: newest ids first."""
     ids = [int(e['id']) for e in reversed(entries)]
     return {
-        'label': LABEL, 'status': 'complete', 'kind': 'statement', 'doc_kind': 'statement',
+        'label': LABEL, 'layout': 'statement_report', 'status': 'complete', 'kind': 'statement', 'doc_kind': 'statement',
         'expense_ids': ids, 'duplicate_expense_ids': [], 'stored': len(ids), 'parsed': len(ids),
         'dispatched_at': max((e.get('stored_at') or 0 for e in entries), default=None) or None,
     }
