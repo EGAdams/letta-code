@@ -863,7 +863,13 @@ def build_recently_stored_html():
     """Body for GET /recently_stored.html: the expenses Recent Transactions runs stored, to verify."""
     from finance import recently_stored as _recently_stored
     from paths import ADW_GENERATED_DIR
-    return _recently_stored.build_recently_stored_html(ADW_GENERATED_DIR, build_recent_intake_html)
+
+    def finish(page):
+        # The same hydration and picker every report.html gets (see _report_html_with_current_picker).
+        return _picker_module().add_category_picker(
+            _decorate_human_verified_rows(page), _rol_finance_categories())
+
+    return _recently_stored.build_recently_stored_html(ADW_GENERATED_DIR, _fetch_expenses_by_ids, finish)
 
 
 def build_recent_report_html():

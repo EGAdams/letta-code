@@ -200,7 +200,6 @@ def build_recent_intake_html(deps: Collaborators, intake):
         table_html=intake_report_page.transactions_table_html(
             presentation_rows_list,
             source_document_url=source_document_url,
-            layout=intake.get('layout') or '',
             empty_note=intake_report_model.empty_table_note(
                 intake_status, reported)),
         working_html=working,
