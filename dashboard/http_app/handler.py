@@ -17,6 +17,7 @@ send_header, and the static-file fallback both ladders delegate to).
 """
 from http.server import SimpleHTTPRequestHandler
 
+from .access_gate import DashboardAccessMixin
 from .documentation_proxy import DocumentationProxyMixin, LoopbackDocumentationUpstream
 from .get_routes import GetRoutesMixin
 from .post_routes import PostRoutesMixin
@@ -25,6 +26,7 @@ from .transport import HttpTransportMixin
 
 
 class DashboardHandler(
+    DashboardAccessMixin,
     DocumentationProxyMixin,
     GetRoutesMixin,
     PostRoutesMixin,
