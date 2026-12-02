@@ -200,3 +200,6 @@ dev-debug.log
 # tasks/
 scan_freezer.jpg
 dashboard/claude_toolcalls.json
+
+# Recorded voice timing samples are local runtime data.
+dashboard/voice_latency.json
