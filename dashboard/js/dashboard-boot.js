@@ -41,6 +41,7 @@ import { createStartupChecks } from "./boot/startup-checks.js";
 import { createStatusHome } from "./boot/status-home.js";
 import { createViewNavigator } from "./boot/view-navigator.js";
 import { createWorkerActivity } from "./boot/worker-activity.js";
+import { createWorkingOn } from "./boot/working-on.js";
 import { createWslInterop } from "./boot/wsl-interop.js";
 import { BrowserSpeechRecognitionListener } from "./implementation/browser-speech-recognition-listener.js";
 import { HandsFreeNotesController } from "./implementation/hands-free-notes-controller.js";
@@ -176,6 +177,7 @@ providerAccountMonitor.mount("chatgpt-provider-account-panel");
 const PCM = createPcMonitor({ doc, http, nav, viewNav });
 const WI = createWslInterop({ doc, http, viewNav });
 const WKR = createWorkerActivity({ doc, win, http });
+const WOK = createWorkingOn({ doc, http });
 createDashboardVersion({ doc });
 const ABP = createAgentBridgePoll({ doc, win, http, workerFeed: WKR });
 const PRN = createPrinterPanel({ doc, win, http });
@@ -210,6 +212,7 @@ bindNavigation({
   ABP,
   PRN,
   WKR,
+  WOK,
   RF,
   scanners,
   statusHome,
