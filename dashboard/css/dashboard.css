@@ -2761,3 +2761,62 @@ body.startup-loading #provider-token-sync-modal button {
     color: #fff;
   }
 }
+
+/* Plan for Today: daily checklist, one row per task. */
+.plan-for-today-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+}
+.plan-for-today-add input[type="text"] {
+  flex: 1 1 220px;
+  min-width: 160px;
+  padding: 6px 8px;
+}
+.plan-for-today-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 10px;
+}
+.plan-for-today-section h3 {
+  margin: 0 0 6px;
+}
+.plan-for-today-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #ddd;
+}
+.plan-for-today-title {
+  flex: 1 1 220px;
+}
+.plan-for-today-priority {
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 10px;
+  color: #fff;
+}
+.plan-for-today-priority-low {
+  background: #6c757d;
+}
+.plan-for-today-priority-medium {
+  background: #f0a500;
+}
+.plan-for-today-priority-high {
+  background: #c0392b;
+}
+.plan-for-today-owner {
+  font-size: 0.85rem;
+  color: #444;
+}
+.plan-for-today-updated {
+  font-size: 0.8rem;
+  color: #777;
+  margin-left: auto;
+}

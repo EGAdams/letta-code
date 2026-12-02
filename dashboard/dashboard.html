@@ -27,7 +27,6 @@
       <div class="startup-console" id="startup-console"></div>
     </div>
   </div>
-  <aside class="sidebar">
   <script>
     // This runs before the module graph.  A missing module or syntax/runtime
     // error must never leave the startup dialog looking empty forever.
@@ -59,6 +58,7 @@
       }, 15000);
     })();
   </script>
+  <aside class="sidebar">
     <h1>Dashboard</h1>
 
     <!-- Main nav -->
@@ -74,6 +74,7 @@
       -->
       <button type="button" class="tab" data-nav="main" data-target="terminal">Terminal</button>
       <button type="button" class="tab" data-nav="main" data-target="notes">NOTES</button>
+      <button type="button" class="tab" data-nav="main" data-target="plan-for-today">Plan for Today</button>
       <button type="button" class="tab" data-nav="main" data-target="all-monitors">All Monitors</button>
       <button type="button" class="tab" data-nav="main" data-target="rol-finance">ROL Finance</button>
       <button type="button" class="tab" data-nav="main" data-target="status" id="btn-system-status">System Status</button>
@@ -297,6 +298,28 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <section id="plan-for-today" class="view">
+      <h2 id="plan-for-today-date">Plan for Today</h2>
+      <p class="srv-note">A daily to-do checklist, persisted as a Notes-repository markdown
+        file (one note per day, named <code>&lt;date&gt;_plan-for-today.md</code>) through
+        the same <code>/api/notes</code>, <code>/api/note-save</code> and
+        <code>/api/note-write</code> endpoints as NOTES — no separate database.</p>
+      <form id="plan-for-today-add-form" class="plan-for-today-add">
+        <input type="text" id="plan-for-today-add-title" placeholder="Add a task"
+          aria-label="New task title">
+        <select id="plan-for-today-add-priority" aria-label="Priority">
+          <option value="Low">Low</option>
+          <option value="Medium" selected>Medium</option>
+          <option value="High">High</option>
+        </select>
+        <input type="text" id="plan-for-today-add-owner" placeholder="Owner/agent (default EG)"
+          aria-label="Owner or agent">
+        <button type="submit" class="am-btn">Add Task</button>
+      </form>
+      <span id="plan-for-today-status" role="status" aria-live="polite"></span>
+      <div id="plan-for-today-body" class="plan-for-today-body"></div>
     </section>
 
     <section id="service-management" class="view">

@@ -29,6 +29,7 @@ import {
 } from "./boot/nav-elements.js";
 import { createNotes } from "./boot/notes.js";
 import { createPcMonitor } from "./boot/pc-monitor.js";
+import { createPlanForToday } from "./boot/plan-for-today.js";
 import { createPrinterPanel } from "./boot/printer-panel.js";
 import { startReceptionist } from "./boot/receptionist.js";
 import { createRolFinance } from "./boot/rol-finance.js";
@@ -92,6 +93,8 @@ const { startupGate, agentGate } = createGates({
 const viewNav = createViewNavigator({ doc, nav });
 viewNav.setAgentDetailContent("Agent");
 const notes = createNotes({ doc, http });
+const planForToday = createPlanForToday({ doc, http });
+void planForToday.load();
 const _notesHandsFree = new HandsFreeNotesController({
   listener: new BrowserSpeechRecognitionListener({ window: win }),
   textarea: notes.textarea,
@@ -123,6 +126,13 @@ doc
   .querySelector('[data-nav="main"][data-target="notes"]')
   ?.addEventListener("click", () => {
     void notes?.load?.();
+  });
+// Re-read on open so a day rollover while the dashboard stayed open picks up
+// today's note (or seeds a fresh one) instead of showing yesterday's.
+doc
+  .querySelector('[data-nav="main"][data-target="plan-for-today"]')
+  ?.addEventListener("click", () => {
+    void planForToday?.load?.();
   });
 doc
   .getElementById("dashboard-notes-overview")
