@@ -13,8 +13,8 @@
   <link rel="stylesheet" href="/css/printer-panel.css?v=20261102printer" />
   <link rel="stylesheet" href="/css/worker-activity.css?v=20261105fiverows" />
   <link rel="stylesheet" href="/css/service-management.css?v=20261107" />
-  <link rel="stylesheet" href="/css/terminal.css?v=adwd410fc4b" />
-  <link rel="stylesheet" href="/js/adw-debugger/adw-debugger.css?v=20261127sup" />
+  <link rel="stylesheet" href="/css/terminal.css?v=adw22baf798" />
+  <link rel="stylesheet" href="/js/adw-debugger/adw-debugger.css?v=adwbdb0b8cf" />
 </head>
 <body class="startup-loading">
   <div id="startup-overlay" class="startup-overlay" role="dialog" aria-modal="true" aria-live="polite">
@@ -28,6 +28,37 @@
     </div>
   </div>
   <aside class="sidebar">
+  <script>
+    // This runs before the module graph.  A missing module or syntax/runtime
+    // error must never leave the startup dialog looking empty forever.
+    (() => {
+      const status = document.getElementById("startup-status-text");
+      const consoleEl = document.getElementById("startup-console");
+      const report = (message) => {
+        if (status) status.textContent = message;
+        if (consoleEl && !consoleEl.textContent.includes(message)) {
+          const line = document.createElement("div");
+          line.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+          consoleEl.appendChild(line);
+        }
+      };
+      window.__dashboardBootStarted = false;
+      window.__dashboardBootFailure = report;
+      window.addEventListener("error", (event) => {
+        if (event.filename || event.error) {
+          report(`Dashboard startup failed. Reload the page; check the browser console (${event.message || "script error"}).`);
+        }
+      });
+      window.addEventListener("unhandledrejection", (event) => {
+        report(`Dashboard startup failed. Reload the page; check the browser console (${event.reason?.message || "module error"}).`);
+      });
+      window.setTimeout(() => {
+        if (!window.__dashboardBootStarted) {
+          report("Dashboard startup did not begin. Reload the page and check the browser console for a failed script.");
+        }
+      }, 15000);
+    })();
+  </script>
     <h1>Dashboard</h1>
 
     <!-- Main nav -->
@@ -760,11 +791,11 @@
   </div>
 
   <script src="/vendor/canvas-gauges/gauge.min.js?v=2.1.7"></script>
-  <script type="module" src="/js/boot/all-monitors.js?v=20261104monitors"></script>
-  <script type="module" src="/js/boot/terminal-page.js?v=adwd410fc4b"></script>
+  <script type="module" src="/js/boot/all-monitors.js?v=adw22baf798"></script>
+  <script type="module" src="/js/boot/terminal-page.js?v=adw22baf798"></script>
   <!-- Live ADW Sequence Debugger: mounts above #terminal-stream. See adw_debugger_ui/DESIGN.md. -->
-  <script type="module" src="/js/adw-debugger/adw-debugger.js?v=20261127sup"></script>
-  <script type="module" src="/js/dashboard-boot.js?v=adwd410fc4b"></script>
+  <script type="module" src="/js/adw-debugger/adw-debugger.js?v=adwbdb0b8cf"></script>
+  <script type="module" src="/js/dashboard-boot.js?v=adw22baf798"></script>
   <script type="module" src="/js/boot/auto-reload.js?v=20261107-auto-reload"></script>
 </body>
 </html>
