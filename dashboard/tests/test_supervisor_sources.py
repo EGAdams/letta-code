@@ -122,11 +122,25 @@ def test_gateway_head_is_added_and_ages_while_unclaimed():
     head = ["t_" + "a" * 24]
     reader = GatewayAwareLedgerReader(Local(), lambda: head[0])
     first = reader.read(1000.0)
-    assert [t.id for t in first.tasks] == head and first.coverage_complete
+    assert [t.id for t in first.tasks] == head and not first.coverage_complete
     later = reader.read(1700.0)
     assert later.tasks[0].queued_at == 1000.0   # age keeps growing, first-seen is kept
     head[0] = None
     assert reader.read(1800.0).tasks == [] and reader._first_seen == {}
+
+
+def test_empty_general_queue_does_not_prove_pinned_lanes_are_empty():
+    from monitoring.supervisor_contracts import LedgerObservation
+    from monitoring.supervisor_sources import GatewayAwareLedgerReader
+
+    class Local:
+        def read(self, now):
+            return LedgerObservation(tasks=[], source='local-post-office', updated_at=now)
+
+    result = GatewayAwareLedgerReader(Local(), lambda: None).read(1000)
+    assert result.tasks == []
+    assert not result.coverage_complete
+    assert 'pinned' in result.coverage_reason.lower()
 
 
 def test_unreachable_gateway_is_reported_not_an_empty_queue():
