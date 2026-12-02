@@ -13,6 +13,8 @@
 // needed by the nav bindings, and the nav bindings must exist before the
 // deep-link runs.
 
+window.__dashboardBootStarted = true;
+
 import { createAgentBridgePoll } from "./boot/agent-bridge-poll.js";
 import { createAgentManager } from "./boot/agent-manager.js";
 import { createAgentTabStatus } from "./boot/agent-tab-status.js";
