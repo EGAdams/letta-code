@@ -17,6 +17,9 @@ def _source(tmp_path, alerts, heartbeat=NOW - 10, clock=NOW, generated_at=None):
 
 STALL = {'task_id': 't_1', 'tier': 'diagnose', 'observation_error': None, 'failure': None,
          'recent_events': [{'message': 'No recorded task progress past the diagnose threshold.'}]}
+WARN = {'task_id': 't_warn', 'tier': 'warn', 'observation_error': None, 'failure': None,
+        'recent_events': [{'message': 'No recorded task progress past the warn threshold. '
+                                       'No action taken; continue observing.'}]}
 FAILURE = {'task_id': 't_2', 'tier': 'incident', 'observation_error': None,
            'failure': {'status': 'failed', 'ended_at': NOW - 30, 'error': 'boom',
                        'message': 'The task ended failed. RECOMMENDATION: tell the person who asked for it.'}}
@@ -53,6 +56,23 @@ def test_unreadable_telemetry_becomes_a_notice_card_not_a_tier_card(tmp_path):
     assert card['kind'] == 'task_unreadable'
     assert card['severity'] == 'notice'
     assert card['spoken'] == UNREADABLE['observation_error']
+
+
+def test_a_warn_tier_card_is_marked_not_actionable(tmp_path):
+    # supervisor_policy.py's own text for 'warn' is "No action taken; continue
+    # observing." -- the dashboard must not offer to dispatch a remediation
+    # agent against a notice the supervisor itself says needs no action yet.
+    out = _source(tmp_path, [WARN]).alerts()
+    assert len(out['alerts']) == 1
+    card = out['alerts'][0]
+    assert card['kind'] == 'task_warn'
+    assert card['actionable'] is False
+
+
+def test_tiers_past_warn_remain_actionable(tmp_path):
+    for tier in ('recommend', 'diagnose', 'incident'):
+        out = _source(tmp_path, [{**WARN, 'tier': tier}]).alerts()
+        assert out['alerts'][0]['actionable'] is True, tier
 
 
 def test_an_ok_tier_entry_produces_no_card(tmp_path):

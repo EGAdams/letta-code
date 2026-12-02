@@ -10,7 +10,12 @@ configured model's request to the one IRemediationRunner Strategy
 (remediation_runner.py). A small on-disk ledger, shaped like
 adw_task_alerts.py's ack file, remembers which alert_key has already been
 submitted so a duplicate click (or a second browser tab) gets back the first
-attempt's result instead of dispatching twice.
+attempt's result instead of dispatching twice -- including the ``run_id`` a
+runner may have reported (remediation_runner.RemediationOutcome.run_id), so a
+reload of the "already submitted" branch still carries it. ``run_id`` is
+``None`` whenever the runner's outcome did not report one (e.g. the Bridge
+REST runner, whose tasks are not SSSF/ADW runs); the card uses its presence
+to decide whether anything can be shown on the ADW sequence diagram.
 """
 from __future__ import annotations
 
@@ -84,7 +89,8 @@ class RemediationDispatchService:
             if isinstance(existing, dict) and existing.get('status') == 'submitted':
                 return {'ok': True, 'already_submitted': True,
                         'status': existing.get('task_state') or existing.get('status'),
-                        'task_id': existing.get('task_id'), 'model_id': existing.get('model_id')}
+                        'task_id': existing.get('task_id'), 'model_id': existing.get('model_id'),
+                        'run_id': existing.get('run_id')}
 
             entry = self._model(request.model_id)
             if entry is None:
@@ -104,11 +110,11 @@ class RemediationDispatchService:
                     'status': 'submitted', 'task_state': outcome.status,
                     'task_id': outcome.task_id, 'model_id': request.model_id,
                     'submitted_at': now, 'title': request.title, 'agent': request.agent,
-                    'task_ref': request.task_id,
+                    'task_ref': request.task_id, 'run_id': outcome.run_id,
                 }
                 self._save(state)
                 return {'ok': True, 'already_submitted': False, 'status': outcome.status,
-                        'task_id': outcome.task_id, 'model_id': request.model_id}
+                        'task_id': outcome.task_id, 'model_id': request.model_id, 'run_id': outcome.run_id}
 
             state[request.alert_key] = {
                 'status': 'failed', 'error': outcome.error, 'model_id': request.model_id, 'submitted_at': now,
