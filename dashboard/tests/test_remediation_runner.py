@@ -13,6 +13,7 @@ def test_unwired_runner_honestly_reports_nothing_executed():
     assert outcome.status == 'unsupported'
     assert outcome.error == 'dispatch_unsupported'
     assert 'REMEDIATION_ADW_SCRIPT' in outcome.detail
+    assert outcome.run_id is None  # nothing ran, so there is no SSSF run to name
 
 
 def test_default_runner_is_unwired_when_no_script_is_configured(monkeypatch, tmp_path):
@@ -80,12 +81,50 @@ def test_scoped_runner_writes_a_request_file_and_parses_a_successful_result(monk
     assert outcome.ok is True
     assert outcome.task_id == 'remediate-xyz'  # the script's own id wins over the one proposed
     assert outcome.status == 'queued'
+    assert outcome.run_id is None  # the script named no run_id, so none is invented
     proposed = captured['request'].pop('task_id')
     assert proposed.startswith('remediate-')
     assert captured['request'] == {'alert_key': 'alert:1', 'model_id': 'claude-sonnet', 'prompt': 'the prompt'}
     # exactly one named script invoked, never a shell string built from alert text
     assert captured['command'][1] == 'run'
     assert captured['command'][2] == str(script)
+
+
+def test_scoped_runner_passes_through_an_adw_run_id_the_script_names(monkeypatch, tmp_path):
+    """A script that is an instrumented ADW can report its own SSSF run id in
+    the result file; the runner must carry it through verbatim, never derive
+    or guess one of its own."""
+    script = tmp_path / 'run.py'
+    script.write_text('# stub')
+
+    def fake_run(command, cwd, capture_output, text, timeout, env):
+        result_path = Path(command[command.index('--result-file') + 1])
+        result_path.write_text(json.dumps({
+            'ok': True, 'task_id': 'remediate-xyz', 'status': 'queued', 'run_id': 'adw-run-7',
+        }))
+        return subprocess.CompletedProcess(command, 0, stdout='', stderr='')
+
+    monkeypatch.setattr(rr.subprocess, 'run', fake_run)
+    runner = rr.ScopedAdwRemediationRunner(script, root=tmp_path)
+    outcome = runner.run('alert:1', 'claude-sonnet', 'the prompt')
+
+    assert outcome.run_id == 'adw-run-7'
+
+
+def test_scoped_runner_treats_a_blank_run_id_the_same_as_none(monkeypatch, tmp_path):
+    script = tmp_path / 'run.py'
+    script.write_text('# stub')
+
+    def fake_run(command, cwd, capture_output, text, timeout, env):
+        result_path = Path(command[command.index('--result-file') + 1])
+        result_path.write_text(json.dumps({'ok': True, 'task_id': 't', 'status': 'queued', 'run_id': '   '}))
+        return subprocess.CompletedProcess(command, 0, stdout='', stderr='')
+
+    monkeypatch.setattr(rr.subprocess, 'run', fake_run)
+    runner = rr.ScopedAdwRemediationRunner(script, root=tmp_path)
+    outcome = runner.run('alert:1', 'claude-sonnet', 'the prompt')
+
+    assert outcome.run_id is None
 
 
 def test_scoped_runner_reports_failed_when_the_script_never_writes_a_result(monkeypatch, tmp_path):
@@ -197,6 +236,7 @@ def test_bridge_runner_posts_the_documented_payload_and_parses_a_queued_task(mon
     assert outcome.ok is True
     assert outcome.task_id == 't_' + 'a1b2c3' * 4
     assert outcome.status == 'queued'
+    assert outcome.run_id is None  # a Bridge task is not an SSSF/ADW run
     assert captured['url'] == 'https://bridge.americansjewelry.com/api/agent-bridge/v1/tasks'
     assert captured['method'] == 'POST'
     assert captured['headers']['Authorization'] == f'Bearer {token}'

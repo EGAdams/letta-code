@@ -70,7 +70,7 @@ def test_dispatch_runs_the_runner_for_a_capable_configured_model_and_persists_th
     result = service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'the prompt',
                                 'title': 'T', 'agent': 'sydney', 'task_id': 'src-1'})
     assert result == {'ok': True, 'already_submitted': False, 'status': 'queued',
-                       'task_id': 'remediate-1', 'model_id': 'good-model'}
+                       'task_id': 'remediate-1', 'model_id': 'good-model', 'run_id': None}
     assert runner.calls == [('a1', 'good-model', 'the prompt')]
     state = json.loads((tmp_path / 'state.json').read_text())
     assert state['a1']['status'] == 'submitted'
@@ -82,8 +82,23 @@ def test_a_second_dispatch_for_the_same_alert_key_returns_the_first_result_witho
     service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p1'})
     result = service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p2 (resubmit attempt)'})
     assert result == {'ok': True, 'already_submitted': True, 'status': 'queued',
-                       'task_id': 'remediate-1', 'model_id': 'good-model'}
+                       'task_id': 'remediate-1', 'model_id': 'good-model', 'run_id': None}
     assert len(runner.calls) == 1  # never rerun once an alert key is already submitted
+
+
+def test_dispatch_passes_through_a_run_id_the_runner_reported_and_remembers_it_on_resubmit(tmp_path):
+    """An instrumented ADW script can name its own SSSF run id in the result;
+    the dispatch route must carry it through verbatim, on the first response
+    and (since a duplicate click never re-runs the runner) on a resubmit."""
+    service, runner = _service(tmp_path, RemediationOutcome(
+        ok=True, task_id='remediate-1', status='queued', run_id='adw-run-42'))
+    first = service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p1'})
+    assert first['run_id'] == 'adw-run-42'
+    second = service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p2'})
+    assert second == {'ok': True, 'already_submitted': True, 'status': 'queued',
+                       'task_id': 'remediate-1', 'model_id': 'good-model', 'run_id': 'adw-run-42'}
+    state = json.loads((tmp_path / 'state.json').read_text())
+    assert state['a1']['run_id'] == 'adw-run-42'
 
 
 def test_a_failed_runner_outcome_is_recorded_and_can_be_retried(tmp_path):

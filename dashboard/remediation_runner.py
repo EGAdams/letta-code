@@ -69,6 +69,14 @@ class RemediationOutcome:
     status: str
     error: str | None = None
     detail: str = ''
+    #: An SSSF/ADW run id this outcome's own runner reported, read verbatim --
+    #: never invented here. Only ScopedAdwRemediationRunner can ever set it,
+    #: and only when its script's result.json names one: a Bridge REST task
+    #: is a plain agent task, not an instrumented ADW, so it has no SSSF run
+    #: and BridgeRestRemediationRunner never sets this. The dashboard uses it
+    #: to decide whether "Execute agent" has anything to show on the ADW
+    #: sequence diagram, or whether progress lives on Worker Activity instead.
+    run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +119,13 @@ class ScopedAdwRemediationRunner:
     adw_bridge_poll_settings.py already run against their own checkout) -- never
     this dashboard's REPO_ROOT, which has no reason to share a venv with a script
     living elsewhere.
+
+    If the script's result.json names a ``run_id``, it is taken to be an
+    SSSF/ADW run id (``adw_debugger``'s trace database primary key) and passed
+    through on the outcome unchanged, so the dashboard can link straight to
+    that run's live sequence diagram. A script that is not an instrumented
+    ADW, or that does not yet know its own run id when it writes the result
+    file, simply omits the key -- nothing here infers or fabricates one.
     """
 
     def __init__(self, script: Path, root: Path | None = None, timeout: float = DEFAULT_TIMEOUT_SECONDS):
@@ -144,11 +159,13 @@ class ScopedAdwRemediationRunner:
             except ValueError:
                 return RemediationOutcome(ok=False, task_id=task_id, status='failed',
                                           error='invalid_result', detail='the script result file was not valid JSON')
+            run_id = result.get('run_id')
             return RemediationOutcome(
                 ok=bool(result.get('ok')), task_id=str(result.get('task_id') or task_id),
                 status=str(result.get('status') or ('queued' if result.get('ok') else 'failed')),
                 error=None if result.get('ok') else str(result.get('error') or 'remediation_failed'),
-                detail=str(result.get('detail') or ''))
+                detail=str(result.get('detail') or ''),
+                run_id=run_id.strip() if isinstance(run_id, str) and run_id.strip() else None)
 
 
 class BridgeRestRemediationRunner:

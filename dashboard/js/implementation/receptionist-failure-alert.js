@@ -28,6 +28,13 @@
 
 import { modelOptionState, pickProvider } from "../abstract/model-choice.js";
 import { buildRemediationPrompt } from "../abstract/remediation-prompt.js";
+import { mountRunSequence } from "../adw-run-sequence/adw-run-sequence.js";
+
+// Keep the ADW embed behind the alert's injected seam.  The dashboard boot
+// path uses this default; tests and other hosts can still supply a fake.
+export function defaultMountRunSequence(host, options) {
+  return mountRunSequence(host, options);
+}
 
 export class ReceptionistFailureAlert {
   constructor({
@@ -40,6 +47,7 @@ export class ReceptionistFailureAlert {
     setInterval: setIntervalFn = globalThis.setInterval?.bind(globalThis),
     setTimeout: setTimeoutFn = globalThis.setTimeout?.bind(globalThis),
     now = () => Date.now(),
+    mountRunSequence = defaultMountRunSequence,
   } = {}) {
     if (!http)
       throw new Error("ReceptionistFailureAlert requires an HttpClient");
@@ -52,6 +60,7 @@ export class ReceptionistFailureAlert {
     this._setInterval = setIntervalFn;
     this._setTimeout = setTimeoutFn;
     this._now = now;
+    this._mountRunSequence = mountRunSequence;
     this._cards = new Map(); // key -> element
     this._container = null;
     this._bar = null;
@@ -85,6 +94,7 @@ export class ReceptionistFailureAlert {
         text: alert.spoken || alert.error || "A task failed.",
         severity: alert.severity || "notice",
         outcome: alert.outcome || "",
+        actionable: alert.actionable !== false,
       };
       const existing = live.get(key);
       if (existing) {
@@ -94,6 +104,7 @@ export class ReceptionistFailureAlert {
           existing.title = item.title;
           existing.text = item.text;
           existing.severity = item.severity;
+          existing.actionable = item.actionable;
         }
       } else {
         live.set(key, { ...item, sources: [item] });
@@ -111,7 +122,7 @@ export class ReceptionistFailureAlert {
     }
     for (const [key, el] of this._cards) {
       if (!live.has(key)) {
-        el.remove();
+        this._removeCard(el);
         this._cards.delete(key);
       }
     }
@@ -136,9 +147,17 @@ export class ReceptionistFailureAlert {
       // Best-effort: hide it locally; if the ack never landed, the next poll
       // brings it back, which is the point.
     }
-    this._cards.get(key)?.remove();
+    this._removeCard(this._cards.get(key));
     this._cards.delete(key);
     this._syncBar();
+  }
+
+  /** Detaches a card and, if it ever mounted a live run-sequence diagram
+   * (see `_showWatchLocation`), stops that diagram's own polling loop --
+   * otherwise it would keep hitting `/api/adw-debugger/run` forever. */
+  _removeCard(el) {
+    el?._liveRun?.unmount();
+    el?.remove();
   }
 
   /**
@@ -281,8 +300,17 @@ export class ReceptionistFailureAlert {
     card.dataset.alertKey = key;
     card._alert = alert;
     // Only a failure is red. A Bridge task that succeeded (a relay reply, a
-    // scan filed) is news, not an alarm, so it gets a calm card of its own.
-    const tone = alert.outcome === "succeeded" ? TONES.done : TONES.failed;
+    // scan filed) is news, not an alarm, so it gets a calm card of its own;
+    // same for a source that explicitly marked itself not actionable yet
+    // (e.g. the ADW supervisor's "warn" tier, which is "no action taken,
+    // continue observing" by its own design -- not a failure to dispatch an
+    // agent against).
+    const tone =
+      alert.outcome === "succeeded"
+        ? TONES.done
+        : alert.actionable === false
+          ? TONES.notice
+          : TONES.failed;
     card.dataset.tone = tone.name;
     Object.assign(card.style, {
       position: "relative",
@@ -579,6 +607,7 @@ const UNCLAMPED = {
 const TONES = {
   failed: { name: "failed", background: "#b00020" },
   done: { name: "done", background: "#1e5a3c" },
+  notice: { name: "notice", background: "#394b59" },
 };
 
 function buttonStyle(color = "#b00020") {

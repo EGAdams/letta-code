@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { ReceptionistFailureAlert } from "../implementation/receptionist-failure-alert.js";
+import {
+  defaultMountRunSequence,
+  ReceptionistFailureAlert,
+} from "../implementation/receptionist-failure-alert.js";
 import { FakeDocument } from "./_fake-dom.js";
 
 const PLAN = {
@@ -51,6 +54,12 @@ function setup(state, opts = {}) {
 }
 
 describe("ReceptionistFailureAlert", () => {
+  test("boot can construct the default real ADW run-sequence mount", () => {
+    const t = setup({ ok: true, alerts: [], errors: [] });
+    expect(t.alert._mountRunSequence).toBe(defaultMountRunSequence);
+    expect(defaultMountRunSequence).toBeTypeOf("function");
+  });
+
   test("an alert's own title wins over the failure title", async () => {
     const done = {
       id: "bridge-t_1",
@@ -258,6 +267,27 @@ describe("ReceptionistFailureAlert", () => {
     ]);
     expect(t.cards()[0].style.background).not.toBe("#b00020");
     expect(t.cards()[1].style.background).toBe("#b00020");
+  });
+
+  test("a non-actionable notice (e.g. the ADW supervisor's warn tier) gets a calm card with no Execute agent button", async () => {
+    const warn = {
+      id: "adw-t_warn-warn",
+      agent: "adw_tasks",
+      name: "ADW Supervisor",
+      task_id: "t_warn",
+      severity: "notice",
+      actionable: false,
+      title: "ADW supervisor: task t_warn is not making progress",
+      spoken:
+        "No recorded task progress past the warn threshold. No action taken; continue observing.",
+    };
+    const t = setup({ ok: true, alerts: [warn], errors: [] });
+    await t.alert.poll();
+    expect(t.cards()).toHaveLength(1);
+    expect(t.cards()[0].dataset.tone).toBe("notice");
+    expect(
+      t.cards()[0].querySelector(".receptionist-failure-alert-execute"),
+    ).toBeNull();
   });
 
   test("a task with a success and a failure source stays red", async () => {

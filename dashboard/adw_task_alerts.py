@@ -104,8 +104,12 @@ class AdwTaskAlertSource:
         severity = TIER_SEVERITY.get(tier, 'notice')
         what = TIER_WHAT.get(tier, 'needs attention')
         title = f"ADW supervisor: task {task_id} {what}" + ('' if severity == 'notice' else f' ({severity.upper()})')
+        # 'warn' is the supervisor's own "no action taken; continue observing" tier (see
+        # RECOMMENDATION_TEXT in supervisor_policy.py) -- unlike recommend/diagnose/incident, it
+        # never asks a human or agent to do anything yet, so the dashboard must not offer to
+        # dispatch a remediation agent against it.
         return {'id': f"adw-{task_id}-{tier}", 'kind': f'task_{tier}', 'task_id': task_id, 'severity': severity,
-                'title': title, 'spoken': str(last_message or f'Task {task_id} {what}.')}
+                'title': title, 'spoken': str(last_message or f'Task {task_id} {what}.'), 'actionable': tier != 'warn'}
 
     def _cards(self) -> list[dict[str, Any]]:
         state = self._state()
