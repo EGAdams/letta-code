@@ -1,0 +1,52 @@
+import { expect, test } from "bun:test";
+import { renderWorkingRequests } from "../abstract/working-requests-render.js";
+
+test("every request is reachable, with the next step and latest progress kept separate", () => {
+  const html = renderWorkingRequests({
+    requests: {
+      available: true,
+      open: Array.from({ length: 26 }, (_, i) => ({
+        request_id: `rq_${i}`,
+        title: `Job ${i}`,
+        phase: "blocked",
+        timer: "escalated",
+        since_progress_seconds: 90000,
+        blocked_on: "Check <draft>",
+        progress_note: "Code deployed",
+        responsible: "operator",
+        child_tasks: [{ task_id: "t_1", state: "failed" }],
+      })),
+    },
+  });
+  expect((html.match(/data-request-id=/g) || []).length).toBe(26);
+  expect(html).toContain("Job 25");
+  expect(html).toContain("26 blocked");
+  expect(html).toContain("1 day 1 hour");
+  expect(html).toContain("Check &lt;draft&gt;");
+  expect(html).toContain("Latest progress");
+  expect(html).toContain("Code deployed");
+  expect(html).toContain("t_1");
+  expect(html).not.toContain('open="');
+});
+
+test("a failed fetch never leaves an apparently current ledger", () => {
+  const html = renderWorkingRequests({
+    requests: { available: false, reason: "HTTP <401>" },
+  });
+  expect(html).toContain("HTTP &lt;401&gt;");
+  expect(html).not.toContain("No open requests");
+});
+
+test("closed requests retain their reason and do not count as open", () => {
+  const html = renderWorkingRequests({
+    requests: {
+      available: true,
+      open: [],
+      recently_closed: [
+        { title: "Old job", state: "cancelled", outcome: "Superseded" },
+      ],
+    },
+  });
+  expect(html).toContain("No open requests");
+  expect(html).toContain("Superseded");
+});

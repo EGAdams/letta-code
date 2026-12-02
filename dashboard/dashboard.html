@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/css/agent-bridge-poll.css?v=20261103svg2" />
   <link rel="stylesheet" href="/css/printer-panel.css?v=20261102printer" />
   <link rel="stylesheet" href="/css/worker-activity.css?v=20261105fiverows" />
+  <link rel="stylesheet" href="/css/working-requests.css?v=adwbdb0b8cf" />
   <link rel="stylesheet" href="/css/service-management.css?v=20261107" />
   <link rel="stylesheet" href="/css/terminal.css?v=adw22baf798" />
   <link rel="stylesheet" href="/js/adw-debugger/adw-debugger.css?v=adwbdb0b8cf" />
@@ -73,6 +74,7 @@
         the Debugger tab's ADW Parent/Child/Agent sub-nav below.
       -->
       <button type="button" class="tab" data-nav="main" data-target="terminal">Terminal</button>
+      <button type="button" class="tab" data-nav="main" data-target="working-on">What We're Working On</button>
       <button type="button" class="tab" data-nav="main" data-target="notes">NOTES</button>
       <button type="button" class="tab" data-nav="main" data-target="plan-for-today">Plan for Today</button>
       <button type="button" class="tab" data-nav="main" data-target="all-monitors">All Monitors</button>
@@ -394,6 +396,13 @@
       <h2>Worker Activity</h2>
       <p class="srv-note">Live Star Trek Bridge workflow and task ledger (read-only, from the post office snapshot), plus the bridge worker&rsquo;s own heartbeat. Refreshes every 5 s while open.</p>
       <div id="worker-activity-body"><p class="am-dim">Checking&hellip;</p></div>
+    </section>
+
+    <section id="working-on" class="view">
+      <h2>What We're Working On</h2>
+      <p class="srv-note">Unfinished Bridge requests. Expand one to see what is waiting, who owns the next step and the latest progress. Use Refresh to check for updates.</p>
+      <p><button type="button" data-working-on="refresh">Refresh</button></p>
+      <div id="working-on-body"><p class="am-dim">Checking&hellip;</p></div>
     </section>
 
     <section id="agent-management" class="view">

@@ -1,0 +1,25 @@
+.worker-request {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid #d7dee7;
+  border-radius: 6px;
+  background: #f8fafc;
+  overflow-wrap: anywhere;
+}
+.worker-request > summary {
+  cursor: pointer;
+  line-height: 1.4;
+}
+.worker-request > summary:focus-visible {
+  outline: 2px solid #4e6cff;
+  outline-offset: 3px;
+}
+.request-status {
+  display: block;
+  margin: 3px 0 0 16px;
+  color: #536174;
+  font-size: 13px;
+}
+.worker-request p, .worker-request li {
+  line-height: 1.5;
+}

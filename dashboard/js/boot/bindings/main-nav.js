@@ -19,6 +19,7 @@ export function bindMainNav({
   ABP,
   PRN,
   WKR,
+  WOK,
   statusHome,
 }) {
   const agentBlocksFrame = doc.getElementById("agent-block-frame");
@@ -109,6 +110,13 @@ export function bindMainNav({
           '[data-nav="plans"]',
           "plans-self-evolving",
         );
+        return;
+      }
+
+      if (target === "working-on") {
+        viewNav.setActive(nav.main, '[data-nav="main"][data-target]', tab);
+        viewNav.activateView(target);
+        WOK?.open();
         return;
       }
 

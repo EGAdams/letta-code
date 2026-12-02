@@ -5,12 +5,11 @@
  * "Got it" on an alert card hides the card for good, while the request it was
  * about stays open. This marker has no dismiss: it reads the Gateway's open
  * requests (relayed in /api/worker-activity) and goes away only when none needs
- * attention. Click it for the list and each next action. Silent: the cards do
- * the speaking.
+ * attention. It lives in navigation and opens the complete request ledger,
+ * so historical blockers never cover the current workspace.
  */
 
 const ATTENTION = new Set(["warning", "escalated"]);
-const NAMED = 12;
 
 export function summarizeRequests(payload) {
   const state = payload?.requests;
@@ -39,6 +38,10 @@ export class OpenRequestsChip {
     http,
     doc = globalThis.document,
     intervalMs = 60000,
+    onOpenRequests = () =>
+      doc
+        .querySelector?.('[data-nav="main"][data-target="working-on"]')
+        ?.click(),
     setInterval: setIntervalFn = globalThis.setInterval?.bind(globalThis),
   } = {}) {
     if (!http) throw new Error("OpenRequestsChip requires an HttpClient");
@@ -46,10 +49,9 @@ export class OpenRequestsChip {
     this._doc = doc;
     this._intervalMs = intervalMs;
     this._setInterval = setIntervalFn;
+    this._onOpenRequests = onOpenRequests;
     this._box = null;
     this._button = null;
-    this._list = null;
-    this._open = false;
   }
 
   start() {
@@ -75,37 +77,18 @@ export class OpenRequestsChip {
       return;
     }
     if (!this._box) this._mount();
-    this._button.textContent = summary.label;
-    this._list.textContent = "";
-    for (const item of summary.items.slice(0, NAMED))
-      this._line(`${item.title}\n${item.line}\nNext: ${item.next}`);
-    if (summary.items.length > NAMED)
-      this._line(
-        `…and ${summary.items.length - NAMED} more: see Worker Activity.`,
-      );
-    this._list.style.display = this._open ? "block" : "none";
-  }
-
-  _line(text) {
-    const line = this._doc.createElement("div");
-    line.textContent = text;
-    Object.assign(line.style, {
-      whiteSpace: "pre-wrap",
-      padding: "6px 0",
-      borderTop: "1px solid rgba(255,255,255,.25)",
-    });
-    this._list.appendChild(line);
+    const count = summary.items.length;
+    this._button.textContent = count
+      ? `${count} Bridge request${count === 1 ? "" : "s"} to review`
+      : summary.label;
+    this._button.setAttribute("aria-label", summary.label);
   }
 
   _mount() {
     const box = this._doc.createElement("div");
     box.id = "open-requests-chip";
     Object.assign(box.style, {
-      position: "fixed",
-      right: "12px",
-      bottom: "12px",
-      zIndex: "9999",
-      maxWidth: "min(460px, calc(100vw - 24px))",
+      marginTop: "12px",
       background: "#5a3d00",
       color: "#fff",
       borderRadius: "6px",
@@ -115,7 +98,8 @@ export class OpenRequestsChip {
     });
     const button = this._doc.createElement("button");
     button.type = "button";
-    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", "working-on");
+    button.title = "Review all open Bridge requests";
     Object.assign(button.style, {
       display: "block",
       width: "100%",
@@ -127,23 +111,10 @@ export class OpenRequestsChip {
       cursor: "pointer",
       font: "inherit",
     });
-    button.addEventListener("click", () => {
-      this._open = !this._open;
-      this._list.style.display = this._open ? "block" : "none";
-      button.setAttribute("aria-expanded", String(this._open));
-    });
-    const list = this._doc.createElement("div");
-    Object.assign(list.style, {
-      display: "none",
-      maxHeight: "50vh",
-      overflowY: "auto",
-      padding: "0 12px 8px",
-    });
+    button.addEventListener("click", () => this._onOpenRequests());
     box.appendChild(button);
-    box.appendChild(list);
-    this._doc.body.appendChild(box);
+    (this._doc.getElementById?.("nav-main") || this._doc.body).appendChild(box);
     this._box = box;
     this._button = button;
-    this._list = list;
   }
 }

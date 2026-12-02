@@ -3,6 +3,7 @@ import {
   OpenRequestsChip,
   summarizeRequests,
 } from "../implementation/open-requests-chip.js";
+import { FakeDocument } from "./_fake-dom.js";
 
 const payload = (open) => ({ requests: { available: true, open } });
 const request = (timer, phase = "idle") => ({
@@ -32,6 +33,34 @@ function fakeDoc() {
 }
 
 describe("open requests marker", () => {
+  test("keeps the notice in navigation and opens the full ledger without covering the workspace", async () => {
+    const doc = new FakeDocument();
+    const nav = doc.createElement("nav");
+    nav.id = "nav-main";
+    doc.body.appendChild(nav);
+    let opened = 0;
+    const chip = new OpenRequestsChip({
+      doc,
+      http: {
+        getJSON: async () =>
+          payload(
+            Array.from({ length: 26 }, () => request("escalated", "blocked")),
+          ),
+      },
+      onOpenRequests: () => {
+        opened += 1;
+      },
+      setInterval: null,
+    });
+    await chip.poll();
+    const box = doc.getElementById("open-requests-chip");
+    expect(box.parent).toBe(nav);
+    expect(box.style.position).not.toBe("fixed");
+    expect(box.children).toHaveLength(1);
+    expect(box.children[0].textContent).toContain("26");
+    box.children[0].click();
+    expect(opened).toBe(1);
+  });
   test("counts stalled and blocked requests, acknowledged or not", () => {
     const out = summarizeRequests(
       payload([
