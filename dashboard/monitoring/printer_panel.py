@@ -23,12 +23,14 @@ imports printer code. Its last stdout line is `PRINTER_RESULT {json}`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import secrets
 import subprocess
 import threading
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,6 +40,7 @@ AGENT_BLOCKS = Path(os.path.expanduser('~/agent_blocks'))
 UV = Path(os.path.expanduser('~/.local/bin/uv'))
 ADW = AGENT_BLOCKS / 'adws' / 'adw_printer.py'
 ENABLED_FLAG = Path(os.path.expanduser('~/.config/startrek_printer/enabled'))
+OUTBOX = Path(os.path.expanduser('~/print_outbox'))
 MARKER = 'PRINTER_RESULT '
 JOB_ID = re.compile(r'[A-Za-z0-9_\-]{6,80}')
 CACHE_SECONDS = 30.0
@@ -153,13 +156,41 @@ def start_document_print(data: dict, resolve, launch=None) -> dict:
         path, title = resolve(data)
     except LookupError as exc:
         return {'ok': False, 'message': str(exc)}
+    try:
+        document_id = stage_in_outbox(path)
+    except OSError:
+        return {'ok': False, 'message': 'The attachment could not be staged for printing; nothing was submitted.'}
     job_id = new_job_id()
-    stdin = json.dumps({'kind': 'document_file', 'path': path, 'title': title, 'printer_id': printer_id})
+    stdin = json.dumps({'kind': 'document', 'document_id': document_id,
+                        'title': str(title)[:120], 'printer_id': printer_id})
     (launch or _launch_document)(job_id, stdin)
     _forget()
     return {'ok': True, 'job_id': job_id,
             'message': f'"{title}" handed to the printer workflow on {printer_id}. Its status shows '
                        'below; leaving the Windows queue is not proof that paper came out.'}
+
+
+def stage_in_outbox(path: str) -> str:
+    """Adapt an internally resolved attachment to the printer's content-addressed catalog.
+
+    Unique private temporary files keep simultaneous clicks from racing. Only the
+    completed PDF is visible to the catalog; a failed write leaves no partial file.
+    """
+    data = Path(path).read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    OUTBOX.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=OUTBOX, prefix='.notes-', delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, OUTBOX / f'notes-{digest}.pdf')
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return f'doc_{digest[:16]}'
 
 
 def _launch_document(job_id: str, stdin: str) -> None:
