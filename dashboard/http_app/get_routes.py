@@ -620,10 +620,13 @@ class GetRoutesMixin:
             # from ssh_checks and are never overlaid.
             result = {'connections': [], 'all_up': True, 'any_down': False}
             for cfg in SSH_CONNECTIONS:
-                h = ssh_checks.cached_ssh_health(cfg)
-                status = 'up' if h.get('ok') else 'down'
+                snapshot = ssh_checks.cached_ssh_health_metadata(cfg)
+                h = snapshot['result'] or ssh_checks.cached_ssh_health(cfg)
+                status = snapshot['status'] if snapshot['result'] is not None else ('up' if h.get('ok') else 'down')
                 entry = ssh_connection_mute.apply_mute_overlay(
-                    {'key': cfg['key'], 'name': cfg['name'], 'status': status}, cfg['key'])
+                    {'key': cfg['key'], 'name': cfg['name'], 'status': status,
+                     'last_checked': snapshot['checked_at'],
+                     'detail': (h or {}).get('text', '')}, cfg['key'])
                 result['connections'].append(entry)
                 if entry['status'] == 'down':
                     result['any_down'] = True

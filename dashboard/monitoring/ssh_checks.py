@@ -35,6 +35,7 @@ disk, which is the bug `ssh_test` exists to avoid.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import threading
@@ -80,6 +81,17 @@ SSH_CONNECTIONS = [
         'timeout': 55,
         'note': 'WSL side of the Win10 box — actual LETTA_DOCKER_HOST used for Letta server, '
                 'Logger API, and Frita executor admin (100.80.49.10)',
+    },
+    {
+        'key': 'dads-computer-object-debugger',
+        'name': 'Dad’s computer — Object Debugger (seen from BATI)',
+        'host': '100.96.120.127',
+        'resolve_hostname': 'DESKTOP-SHDBATI',
+        'user': 'NewUser',
+        'identity_files': ('~/.ssh/id_win10_host', '~/.ssh/id_ed25519_win10', '~/.ssh/id_ed25519'),
+        'check': 'bati-object-debugger',
+        'timeout': 12,
+        'note': 'BATI reads the debugger health over the tailnet through the home page on Dad’s computer. No tunnel, no key. Read-only.',
     },
     {
         'key': 'win11',
@@ -310,12 +322,67 @@ RECOVERY_STRATEGIES = {
 }
 
 
+def _remote_probe_once(target, command, timeout, identity_file=None, port=None):
+    """Run one explicitly read-only command through the authorized SSH path."""
+    cmd = ['ssh', '-o', f'ConnectTimeout={timeout}', '-o', 'BatchMode=yes',
+           '-o', 'StrictHostKeyChecking=accept-new']
+    if port:
+        cmd.extend(['-p', str(port)])
+    if identity_file:
+        cmd.extend(['-o', 'IdentitiesOnly=yes', '-i', identity_file])
+    cmd.extend([target, command])
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 3)
+    except subprocess.TimeoutExpired:
+        return {'ok': False, 'text': f'BATI unavailable or probe timed out after {timeout}s'}
+    except Exception as e:
+        return {'ok': False, 'text': f'BATI unavailable: {e}'}
+    if result.returncode != 0:
+        err = (result.stderr or result.stdout or '').strip().splitlines()
+        return {'ok': False, 'text': (err[-1][:160] if err else 'BATI probe failed')}
+    return {'ok': True, 'stdout': result.stdout.strip()}
+
+
+DADS_DEBUGGER_HEALTH = 'https://dadscomputer.tailb8fc54.ts.net/od/api/health'
+
+
+def object_debugger_test(cfg, timeout=SSH_CONNECT_TIMEOUT):
+    """Validate the debugger from BATI, never by opening SQMC localhost. Tailnet only: never turn Funnel on there."""
+    host = cfg['host']
+    if cfg.get('resolve_hostname'):
+        host = resolve_peer_ip(cfg['resolve_hostname'], fallback=cfg['host'])
+    target = f"{cfg['user']}@{host}"
+    command = f"curl -fsS --max-time 8 {DADS_DEBUGGER_HEALTH}"
+    identities = [os.path.expanduser(f) for f in cfg.get('identity_files', ())
+                  if f and os.path.isfile(os.path.expanduser(f))] or [None]
+    last = None
+    for identity in identities:
+        last = _remote_probe_once(target, command, timeout, identity, cfg.get('port'))
+        if not last.get('ok'):
+            continue
+        try:
+            payload = json.loads(last.get('stdout', ''))
+        except (TypeError, ValueError):
+            return {'ok': False, 'text': 'debugger HTTP returned invalid /api/health JSON'}
+        if not isinstance(payload, dict):
+            return {'ok': False, 'text': 'debugger HTTP returned non-object /api/health JSON'}
+        state = str(payload.get('status', '')).lower()
+        if payload.get('ok') is True or state in {'ok', 'healthy', 'up'}:
+            return {'ok': True, 'text': 'reachable from BATI; debugger /api/health is healthy'}
+        if state in {'degraded', 'warning', 'warn'} or payload.get('ok') is False:
+            return {'ok': False, 'text': 'debugger health degraded'}
+        return {'ok': False, 'text': 'wrong debugger endpoint: unexpected /api/health JSON'}
+    return last or {'ok': False, 'text': 'BATI unavailable'}
+
+
 def connection_test(cfg, timeout=None):
     """Dispatch to the right health check based on cfg['check'] (default 'ssh').
 
     Uses cfg['timeout'] when set (for known-slow paths like DERP relays),
     falling back to SSH_CONNECT_TIMEOUT."""
     timeout = timeout if timeout is not None else cfg.get('timeout', SSH_CONNECT_TIMEOUT)
+    if cfg.get('check') == 'bati-object-debugger':
+        return object_debugger_test(cfg, timeout=timeout)
     if cfg.get('check') == 'tailscale':
         return tailscale_test(cfg, timeout=timeout)
     return ssh_test(cfg, timeout=timeout)
@@ -346,6 +413,7 @@ def _poll_all_ssh_once():
         h = connection_test(cfg)
         with _ssh_health_lock:
             entry = _ssh_health_cache.get(cfg['key'], {'fails': 0, 'result': None})
+            entry['checked_at'] = time.time()
             if h.get('ok'):
                 entry['fails'] = 0
                 entry['result'] = h
@@ -392,8 +460,21 @@ def cached_ssh_health(cfg):
         return entry['result']
     h = connection_test(cfg)
     with _ssh_health_lock:
-        _ssh_health_cache[cfg['key']] = {'fails': 0 if h.get('ok') else 1, 'result': h}
+        _ssh_health_cache[cfg['key']] = {'fails': 0 if h.get('ok') else 1, 'result': h,
+                                         'checked_at': time.time()}
     return h
+
+
+def cached_ssh_health_metadata(cfg):
+    with _ssh_health_lock:
+        entry = _ssh_health_cache.get(cfg['key'])
+    if entry is None:
+        return {'status': 'unknown', 'checked_at': None, 'result': None}
+    checked_at = entry.get('checked_at')
+    result = entry.get('result')
+    stale = checked_at and time.time() - checked_at > SSH_HEALTH_POLL_INTERVAL * 3
+    return {'status': 'unknown' if stale else ('up' if result and result.get('ok') else 'down'),
+            'checked_at': checked_at, 'result': result}
 
 
 def run_manual_test(cfg):
@@ -407,7 +488,8 @@ def run_manual_test(cfg):
     """
     h = connection_test(cfg)
     with _ssh_health_lock:
-        _ssh_health_cache[cfg['key']] = {'fails': 0 if h.get('ok') else 1, 'result': h}
+        _ssh_health_cache[cfg['key']] = {'fails': 0 if h.get('ok') else 1, 'result': h,
+                                         'checked_at': time.time()}
     ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     _record_ssh_log(cfg['key'], f"[{ts}] {'OK' if h['ok'] else 'FAIL'} — {h['text']} (manual test)")
     return h

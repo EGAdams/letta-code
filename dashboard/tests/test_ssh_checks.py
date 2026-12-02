@@ -278,6 +278,50 @@ def test_connection_test_dispatches_on_the_check_key(monkeypatch):
     assert ssh_checks.connection_test(_cfg(check='tailscale'))['text'] == 'ts'
 
 
+def test_object_debugger_probe_runs_curl_on_bati_and_validates_health(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ssh_checks, 'resolve_peer_ip', lambda *_args, **_kw: '100.96.120.127')
+    monkeypatch.setattr(ssh_checks, '_remote_probe_once',
+                        lambda target, command, timeout, identity_file=None, port=None:
+                        calls.append((target, command)) or {'ok': True, 'stdout': '{"status":"ok"}'})
+    result = ssh_checks.object_debugger_test(ssh_checks.get_ssh_connection('dads-computer-object-debugger'))
+    assert result['ok'] is True
+    assert calls[0][0].endswith('@100.96.120.127')  # BATI is the SSH hop
+    # no tunnel and no key: BATI reads the health through the tailnet-only home page on Dad's computer
+    assert 'https://dadscomputer.tailb8fc54.ts.net/od/api/health' in calls[0][1]
+    assert '127.0.0.1' not in calls[0][1]
+
+
+@pytest.mark.parametrize('probe, expected', [
+    ({'ok': False, 'text': 'Connection refused'}, 'Connection refused'),
+    ({'ok': False, 'text': 'BATI unavailable or probe timed out after 12s'}, 'timed out'),
+])
+def test_object_debugger_probe_preserves_transport_failures(monkeypatch, probe, expected):
+    monkeypatch.setattr(ssh_checks, '_remote_probe_once', lambda *args, **kwargs: probe)
+    result = ssh_checks.object_debugger_test(ssh_checks.get_ssh_connection('dads-computer-object-debugger'))
+    assert result['ok'] is False and expected in result['text']
+
+
+def test_object_debugger_probe_rejects_wrong_endpoint_and_degraded_health(monkeypatch):
+    cfg = ssh_checks.get_ssh_connection('dads-computer-object-debugger')
+    monkeypatch.setattr(ssh_checks, '_remote_probe_once',
+                        lambda *args, **kwargs: {'ok': True, 'stdout': '{"answer":"trace events"}'})
+    assert 'wrong debugger endpoint' in ssh_checks.object_debugger_test(cfg)['text']
+    monkeypatch.setattr(ssh_checks, '_remote_probe_once',
+                        lambda *args, **kwargs: {'ok': True, 'stdout': '{"status":"degraded"}'})
+    assert ssh_checks.object_debugger_test(cfg)['text'] == 'debugger health degraded'
+
+
+def test_health_metadata_is_unknown_when_empty_or_stale(monkeypatch):
+    cfg = _cfg()
+    assert ssh_checks.cached_ssh_health_metadata(cfg)['status'] == 'unknown'
+    ssh_checks._ssh_health_cache[cfg['key']] = {
+        'fails': 0, 'result': {'ok': True, 'text': 'healthy'}, 'checked_at': 1,
+    }
+    monkeypatch.setattr(ssh_checks.time, 'time', lambda: 1 + ssh_checks.SSH_HEALTH_POLL_INTERVAL * 4)
+    assert ssh_checks.cached_ssh_health_metadata(cfg)['status'] == 'unknown'
+
+
 def test_connection_test_prefers_the_entrys_own_timeout(monkeypatch):
     seen = []
     monkeypatch.setattr(ssh_checks, 'ssh_test',

@@ -54,6 +54,13 @@ export function createSshManager({
       if (status === "up") tab.classList.add("server-up");
       else if (status === "down") tab.classList.add("server-down");
       tab.classList.toggle("muted", !!(c && c.muted));
+      if (c) {
+        const checked = c.last_checked
+          ? new Date(c.last_checked * 1000).toLocaleTimeString()
+          : "never";
+        tab.title = `${c.name}: ${status}; last checked ${checked}${c.detail ? ` — ${c.detail}` : ""}`;
+        tab.setAttribute("aria-label", tab.title);
+      }
     });
   });
 
