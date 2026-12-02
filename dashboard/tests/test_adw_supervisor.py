@@ -253,7 +253,7 @@ def test_task_stuck_behind_a_busy_worker_escalates_end_to_end(tmp_path):
                          now=10_000.0 + elapsed, reader=reader)
         seen[elapsed] = snap["tasks"][task]["tier"]
     assert seen == {0: "ok", 130: "warn", 310: "recommend", 610: "diagnose", 1810: "incident"}
-    assert snap["coverage_complete"] and snap["alerts"][0]["task_id"] == task
+    assert not snap["coverage_complete"] and snap["alerts"][0]["task_id"] == task
 
 
 def test_a_recent_failure_is_an_alert_recorded_once():

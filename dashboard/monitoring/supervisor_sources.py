@@ -95,14 +95,18 @@ class GatewayAwareLedgerReader:
                 "coverage_complete": False,
                 "coverage_reason": f"Gateway queue could not be checked ({type(error).__name__}); queue health is unknown."})
         self._first_seen = {key: value for key, value in self._first_seen.items() if key == head}
+        # /tasks/next sees only the unpinned general lane. It is useful for
+        # detecting a stall, but can never prove that every worker's queue is
+        # covered. Preserve that distinction even when the general head is empty.
+        coverage = {
+            "coverage": "gateway-head+local-post-office",
+            "coverage_complete": False,
+            "coverage_reason": "General gateway queue head checked; worker-pinned lanes and the rest of the queue are not inventoried.",
+        }
         if head is None or observation.tasks is None:
-            return observation.model_copy(update={"coverage": "gateway+local-post-office",
-                                                  "coverage_complete": observation.tasks is not None,
-                                                  "coverage_reason": "Gateway queue is empty." if head is None else observation.coverage_reason})
+            return observation.model_copy(update=coverage)
         tasks = list(observation.tasks)
         if head not in {task.id for task in tasks}:
             first = self._first_seen.setdefault(head, now)
             tasks.append(TaskObservation(id=head, status="queued", queued_at=first, last_update=first))
-        return observation.model_copy(update={"tasks": tasks, "coverage": "gateway+local-post-office",
-                                              "coverage_complete": True,
-                                              "coverage_reason": "Gateway queue head checked; oldest waiting task is covered."})
+        return observation.model_copy(update={"tasks": tasks, **coverage})
