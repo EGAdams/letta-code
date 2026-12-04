@@ -4226,7 +4226,7 @@ class aa {
     this.filter = { mode: "all" }, this.publish();
   }
   followLive() {
-    this.follow(this.deps.selection.followLive(this.selected, this.runs())), this.publish();
+    this.filter = { mode: "all" }, this.follow(this.deps.selection.followLive(this.selected, this.runs())), this.publish();
   }
   toggleDadsComputerOnly() {
     this.dadsComputerOnly = !this.dadsComputerOnly;
@@ -4296,7 +4296,7 @@ class aa {
       );
       Number.isNaN(i) || (this.lastDelayMs = Math.max(0, this.deps.clock.now() - i));
     }
-    this.follow(this.deps.selection.select(this.selected, this.runs())), this.publish();
+    this.filter.mode !== "phase" && this.follow(this.deps.selection.select(this.selected, this.runs())), this.publish();
   }
   view() {
     const t = this.selected.runId ? this.state.runs[this.selected.runId] : void 0, s = this.deps.selection.mode(this.selected, this.runs()), n = this.filter.mode === "phase" && this.filter.runId === (t == null ? void 0 : t.runId) ? this.filter.instanceId : null, r = this.deps.renderer.render(

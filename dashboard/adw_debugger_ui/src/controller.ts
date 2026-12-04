@@ -133,6 +133,7 @@ export class DebuggerController {
   }
 
   followLive(): void {
+    this.filter = { mode: "all" };
     this.follow(this.deps.selection.followLive(this.selected, this.runs()));
     this.publish();
   }
@@ -242,7 +243,9 @@ export class DebuggerController {
       if (!Number.isNaN(newest))
         this.lastDelayMs = Math.max(0, this.deps.clock.now() - newest);
     }
-    this.follow(this.deps.selection.select(this.selected, this.runs()));
+    // A step someone opened to read stays on screen; Follow live or All events lets go.
+    if (this.filter.mode !== "phase")
+      this.follow(this.deps.selection.select(this.selected, this.runs()));
     this.publish();
   }
 
