@@ -188,3 +188,26 @@ def test_from_environment_wires_the_bridge_runner_as_its_status_reader(monkeypat
     monkeypatch.setenv('REMEDIATION_DISPATCH_STATE_PATH', str(tmp_path / 's.json'))
     service = rd.from_environment()
     assert isinstance(service._status_reader, rr.BridgeRestRemediationRunner)
+
+
+@pytest.mark.parametrize(('state', 'succeeded', 'retried'), [
+    ('failed', False, True), ('succeeded', True, False), ('running', None, False)])
+def test_only_a_task_that_ended_without_success_can_be_dispatched_again(tmp_path, state, succeeded, retried):
+    service, runner = _service(tmp_path, RemediationOutcome(ok=True, task_id='t1', status='queued'))
+    service._status_reader = FakeStatusReader(RemediationStatus(
+        ok=True, task_id='t1', state=state, terminal=succeeded is not None, succeeded=succeeded))
+    for _ in range(3):
+        result = service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p'})
+    assert result['already_submitted'] is not retried
+    assert [c[0] for c in runner.calls] == (['a1', 'a1:retry2', 'a1:retry3'] if retried else ['a1'])
+
+
+def test_a_retry_the_bridge_refuses_keeps_the_next_click_on_a_fresh_key(tmp_path):
+    service, runner = _service(tmp_path, RemediationOutcome(ok=True, task_id='t1', status='queued'))
+    service._status_reader = FakeStatusReader(RemediationStatus(
+        ok=True, task_id='t1', state='failed', terminal=True, succeeded=False))
+    service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p'})
+    runner.outcome = RemediationOutcome(ok=False, task_id=None, status='failed', error='bridge_unreachable')
+    for _ in range(2):
+        assert service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p'})['ok'] is False
+    assert [c[0] for c in runner.calls] == ['a1', 'a1:retry2', 'a1:retry2']
