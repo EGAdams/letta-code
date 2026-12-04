@@ -6,7 +6,8 @@ already implicit in it:
 
     DocumentationProxyMixin the embedded Agent Blocks page and API
     HttpTransportMixin       how bytes leave the socket
-    TerminalWebSocketMixin   the one request that becomes a long-lived socket
+    TerminalWebSocketMixin   a shell over a long-lived socket
+    LiveWebSocketMixin       changes pushed to an open page over another
     GetRoutesMixin           the read-side route ladder  (do_GET)
     PostRoutesMixin          the write-side route ladder (do_POST)
 
@@ -20,6 +21,7 @@ from http.server import SimpleHTTPRequestHandler
 from .access_gate import DashboardAccessMixin
 from .documentation_proxy import DocumentationProxyMixin, LoopbackDocumentationUpstream
 from .get_routes import GetRoutesMixin
+from .live_ws import LiveWebSocketMixin
 from .post_routes import PostRoutesMixin
 from .terminal_ws import TerminalWebSocketMixin
 from .transport import HttpTransportMixin
@@ -31,6 +33,7 @@ class DashboardHandler(
     GetRoutesMixin,
     PostRoutesMixin,
     TerminalWebSocketMixin,
+    LiveWebSocketMixin,
     HttpTransportMixin,
     SimpleHTTPRequestHandler,
 ):

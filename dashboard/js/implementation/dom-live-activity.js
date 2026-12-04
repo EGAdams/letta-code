@@ -10,6 +10,7 @@ const MACHINES = ["BATI", "SQMC", "R46", "DAD"];
 const LOCAL_MS = 1000;
 const REMOTE_MS = 5000;
 const IDLE_MS = 15000;
+const AGAIN_MS = 200; // it changed during the read that just ended
 const MAX_TERMINAL_LINES = 3000;
 const MAX_RECORDS = 1500;
 const CURRENT_KINDS = new Set(["status", "heartbeat", "timer", "blocker"]);
@@ -49,7 +50,12 @@ export function matches(event, { machine = "", agent = "", text = "" }) {
     .includes(needle);
 }
 
-export function createLiveActivity({ doc = document, win = window, http }) {
+export function createLiveActivity({
+  doc = document,
+  win = window,
+  http,
+  live = null,
+}) {
   const view = doc.getElementById("terminal");
   const stream = doc.getElementById("terminal-stream");
   if (!view || !stream || doc.getElementById("supervisor-log")) return null;
@@ -229,6 +235,8 @@ export function createLiveActivity({ doc = document, win = window, http }) {
   }
 
   let localName = "";
+  let localBusy = true; // the first read is under way
+  let again = false; // this machine changed while it was being read
 
   async function poll(machine) {
     if (stopped) return;
@@ -260,10 +268,23 @@ export function createLiveActivity({ doc = document, win = window, http }) {
 
   function loop(machine) {
     if (stopped || (machine && machine === localName)) return;
+    if (!machine) localBusy = true;
     void poll(machine).finally(() => {
       const active =
         view.classList.contains("active") && doc.visibilityState !== "hidden";
-      const wait = active ? (machine ? REMOTE_MS : LOCAL_MS) : IDLE_MS;
+      const pushed = !machine && live?.covers("activity");
+      const wait =
+        again && !machine
+          ? AGAIN_MS
+          : active && !pushed
+            ? machine
+              ? REMOTE_MS
+              : LOCAL_MS
+            : IDLE_MS;
+      if (!machine) {
+        localBusy = false;
+        again = false;
+      }
       timers.set(
         machine,
         win.setTimeout(() => loop(machine), wait),
@@ -273,11 +294,22 @@ export function createLiveActivity({ doc = document, win = window, http }) {
 
   // This machine first, so it is not also asked for over SSH under its own name.
   const started = poll("").then(() => {
+    localBusy = false;
     timers.set(
       "",
       win.setTimeout(() => loop(""), LOCAL_MS),
     );
     for (const machine of MACHINES) loop(machine);
+  });
+
+  live?.on("activity", () => {
+    if (!view.classList.contains("active")) return;
+    if (localBusy) {
+      again = true;
+      return;
+    }
+    win.clearTimeout(timers.get(""));
+    loop("");
   });
 
   return {

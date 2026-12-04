@@ -44,6 +44,7 @@ import { createWorkerActivity } from "./boot/worker-activity.js";
 import { createWorkingOn } from "./boot/working-on.js";
 import { createWslInterop } from "./boot/wsl-interop.js";
 import { BrowserSpeechRecognitionListener } from "./implementation/browser-speech-recognition-listener.js";
+import { dashboardLive } from "./implementation/dashboard-live.js";
 import { HandsFreeNotesController } from "./implementation/hands-free-notes-controller.js";
 import {
   ActivePoller,
@@ -93,7 +94,8 @@ const { startupGate, agentGate } = createGates({
 });
 const viewNav = createViewNavigator({ doc, nav });
 viewNav.setAgentDetailContent("Agent");
-const notes = createNotes({ doc, http });
+const live = dashboardLive(win);
+const notes = createNotes({ doc, http, live });
 const planForToday = createPlanForToday({ doc, http });
 void planForToday.load();
 const _notesHandsFree = new HandsFreeNotesController({
@@ -176,7 +178,7 @@ const providerAccountMonitor = new DomChatGptProviderAccountController({
 providerAccountMonitor.mount("chatgpt-provider-account-panel");
 const PCM = createPcMonitor({ doc, http, nav, viewNav });
 const WI = createWslInterop({ doc, http, viewNav });
-const WKR = createWorkerActivity({ doc, win, http });
+const WKR = createWorkerActivity({ doc, win, http, live });
 const WOK = createWorkingOn({ doc, http });
 createDashboardVersion({ doc });
 const ABP = createAgentBridgePoll({ doc, win, http, workerFeed: WKR });
@@ -240,7 +242,7 @@ new IntakeHaltAlert({ http }).start();
 new ReceptionistFailureAlert({ http, speech }).start();
 // Yes/No questions an agent_blocks ADW is waiting on (polls /api/adw-prompt
 // every 5s); the answer is POSTed back for the ADW to act on.
-new AdwPromptDialog({ http }).start();
+new AdwPromptDialog({ http, live }).start();
 
 /* ─────────────────────────  Go  ───────────────────────── */
 

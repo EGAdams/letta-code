@@ -109,6 +109,9 @@ class GetRoutesMixin:
         if path == '/api/terminal':
             return self.handle_terminal_ws(query)
 
+        if path == '/api/live':
+            return self.handle_live_ws()
+
         if path == '/api/code-status':
             return self.json_response(srv.get_code_status())
         if path == '/api/nav-status':

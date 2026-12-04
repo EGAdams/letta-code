@@ -23,6 +23,7 @@ export class AdwPromptDialog {
     yesId = "adw-prompt-yes",
     noId = "adw-prompt-no",
     intervalMs = 5000,
+    live = null,
     setInterval: setIntervalFn = globalThis.setInterval?.bind(globalThis),
   } = {}) {
     if (!http) throw new Error("AdwPromptDialog requires an HttpClient");
@@ -30,6 +31,7 @@ export class AdwPromptDialog {
     this._doc = doc;
     this._ids = { modalId, titleId, questionId, detailId, yesId, noId };
     this._intervalMs = intervalMs;
+    this._live = live;
     this._setInterval = setIntervalFn;
     this._promptId = null;
     this._answering = false;
@@ -47,8 +49,14 @@ export class AdwPromptDialog {
       this.answer("no"),
     );
     this.poll();
+    this._live?.on("prompts", () => this.poll());
+    let ticks = 0;
     if (this._setInterval)
-      this._setInterval(() => this.poll(), this._intervalMs);
+      this._setInterval(() => {
+        ticks += 1;
+        // A question also expires by itself, so the slow fallback stays.
+        if (!this._live?.covers("prompts") || ticks % 12 === 0) this.poll();
+      }, this._intervalMs);
   }
 
   _hide() {
