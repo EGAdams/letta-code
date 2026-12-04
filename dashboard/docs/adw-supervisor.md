@@ -1,7 +1,6 @@
 # Independent ADW supervisor
 
-The supervisor is repaired and locally verified, but its user service is not
-installed or started. No dashboard/bridge service was restarted. The failed task
+The supervisor runs on SQMC as the user service `adw-supervisor.service`. The failed task
 `t_cb29dcb55654efa68f29fee9` remains a historical failure; do not replay it.
 
 ## What is implemented
@@ -79,17 +78,11 @@ non-negative integer `attempts` when supplied. Its mtime is its freshness signal
 A running row needs a trustworthy `last_progress_at`, `last_update`, or
 `started_at`; heartbeat-only data must not masquerade as useful progress.
 
-## Activate later
+## The service
 
-A reviewed example is at `config/adw-supervisor.service`; `systemd-analyze --user
-verify` passes. It has bounded service restart attempts and filesystem restrictions.
-The unit is intentionally not installed, enabled, or started in this repair.
-When service changes are authorized, create the state directory, install this
-unit into `~/.config/systemd/user/`, reload user units, and enable/start
-`adw-supervisor.service`. Backend changes also need a controlled dashboard
-restart. Bridge telemetry imports need a controlled bridge-worker restart after
-confirming there is no active write task. The dashboard restart can stop its
-Executor; account for that before activation. Do not change credentials.
+`config/adw-supervisor.service` is the reviewed unit: bounded restart attempts and
+filesystem restrictions. A dashboard restart can stop its Executor; account for
+that before restarting. Do not change credentials.
 
 Verify the new state heartbeat advances, the HTTP payload matches the state,
 and the actual Worker Activity page displays it. The isolated browser fixture
