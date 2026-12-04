@@ -39,6 +39,34 @@ function requestCard(r) {
   </details>`;
 }
 
+const OLD_SECONDS = 3 * 86400;
+const isOld = (r) => r.since_progress_seconds >= OLD_SECONDS;
+const UNDER_WAY = new Set(["running", "waiting", "recovering"]);
+
+// Every open request lands in exactly one section, the first that takes it.
+const SECTIONS = [
+  { title: "Active", takes: (r) => UNDER_WAY.has(r.phase) },
+  { title: "Older, no progress for 3 days", takes: isOld, folded: true },
+  { title: "Blocked", takes: (r) => r.phase === "blocked" },
+  { title: "Upcoming", takes: () => true },
+];
+
+function sections(open) {
+  const groups = SECTIONS.map(() => []);
+  for (const r of open) groups[SECTIONS.findIndex((s) => s.takes(r))].push(r);
+  const order = [0, 2, 3, 1]; // the folded one is shown last
+  return order
+    .filter((i) => groups[i].length)
+    .map((i) => {
+      const heading = `${SECTIONS[i].title} (${groups[i].length})`;
+      const cards = groups[i].map(requestCard).join("");
+      return SECTIONS[i].folded
+        ? `<details><summary>${heading}</summary>${cards}</details>`
+        : `<h3>${heading}</h3>${cards}`;
+    })
+    .join("");
+}
+
 export function renderWorkingRequests(payload) {
   const state = payload?.requests;
   if (!state?.available)
@@ -59,7 +87,7 @@ export function renderWorkingRequests(payload) {
       : "Gateway watch freshness is unknown.";
   return `<section aria-label="Supervised requests"><p>${open.length ? `${open.length} open requests · ${esc(counts)}` : "No open requests on the gateway."}</p>
     <p class="am-dim">${esc(freshness)} Expand a request to review its next step and evidence. Blocked work is waiting; it is not executing.</p>
-    ${open.map(requestCard).join("")}
-    ${closed.length ? `<details><summary>Recently closed (${closed.length})</summary><ul>${closed.map((r) => `<li>${esc(r.title)} — ${esc(r.state)}${r.outcome ? `: ${esc(r.outcome)}` : ""}</li>`).join("")}</ul></details>` : ""}
+    ${sections(open)}
+    ${closed.length ? `<details><summary>Completed and closed (${closed.length})</summary><ul>${closed.map((r) => `<li>${esc(r.title)} — ${esc(r.state)}${r.outcome ? `: ${esc(r.outcome)}` : ""}</li>`).join("")}</ul></details>` : ""}
   </section>`;
 }
