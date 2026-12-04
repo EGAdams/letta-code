@@ -334,7 +334,7 @@ describe("controller", () => {
     expect(h.view()).toMatchObject({ runId: "r2", mode: "live" });
   });
 
-  it("replaces a successful run with the next one and resets the phase selection", () => {
+  it("keeps a step someone opened on screen when a new run starts, until Follow live", () => {
     const h = harness();
     h.source.push(
       page(
@@ -358,6 +358,8 @@ describe("controller", () => {
         constructed("r2", "a", "a"),
       ),
     );
+    expect(h.view()).toMatchObject({ runId: "r1", phaseSelected: true });
+    h.controller.followLive();
     expect(h.view()).toMatchObject({
       runId: "r2",
       mode: "live",
