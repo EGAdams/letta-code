@@ -8,7 +8,10 @@ import {
   renderProgressBar,
   renderSettingsTable,
 } from "../abstract/agent-bridge-poll-render.js";
-import { tabClassFor } from "../boot/agent-bridge-poll.js";
+import {
+  createAgentBridgePoll,
+  tabClassFor,
+} from "../boot/agent-bridge-poll.js";
 
 const NOW = Date.parse("2026-10-31T23:32:14-04:00");
 const waiting = {
@@ -171,5 +174,50 @@ describe("tab colour", () => {
       "poll-disabled",
     );
     expect(tabClassFor(null)).toBe("poll-disabled");
+  });
+});
+
+describe("when the page asks", () => {
+  function page(covered) {
+    let asks = 0;
+    const timers = [];
+    const readers = {};
+    createAgentBridgePoll({
+      doc: { getElementById: () => null },
+      win: { setInterval: (run, ms) => timers.push({ run, ms }) },
+      http: {
+        getJSON: async () => {
+          asks += 1;
+          return { ...payload, now: 0 };
+        },
+      },
+      live: {
+        covers: () => covered,
+        on: (topic, read) => {
+          readers[topic] = read;
+        },
+      },
+    });
+    const five = timers.find((t) => t.ms === 5000);
+    return {
+      asks: () => asks,
+      readers,
+      half: () => Array.from({ length: 6 }, () => five.run()),
+    };
+  }
+
+  test("a pushed change is read at once, and the timer is only a 30 s fallback", () => {
+    const p = page(true);
+    expect(p.asks()).toBe(1);
+    p.readers.poll();
+    expect(p.asks()).toBe(2);
+    p.half();
+    expect(p.asks()).toBe(3);
+  });
+
+  test("without a live connection it asks every 5 s as before", () => {
+    const p = page(false);
+    p.half();
+    expect(p.asks()).toBe(7);
   });
 });

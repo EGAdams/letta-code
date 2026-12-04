@@ -1,10 +1,11 @@
 // agent-bridge-poll.js — the Poll Settings tab under System Status.
 //
-// Asks /api/agent-bridge-poll every 5 s from boot, so the tab's colour is right
+// Asks /api/agent-bridge-poll when the live connection says the worker wrote
+// its state (every 5 s when there is none), from boot, so the tab's colour is right
 // before anyone opens it: green while the ChatGPT bridge worker is polling,
 // grey with white letters when it is stopped, disabled or paused outside its
 // active hours. That endpoint only reads two local files and asks systemd --
-// it never reaches HostGator, so this cadence costs the gateway nothing.
+// it never reaches HostGator, so asking costs the gateway nothing.
 //
 // While the page is open a 250 ms tick redraws the Windows 2000 progress bar
 // from the worker's next-check time. The sequence diagram is rendered once,
@@ -30,6 +31,7 @@ import { taskSignature } from "./worker-activity.js";
 const esc = TextUtils.esc;
 
 const POLL_MS = 5000;
+const COVERED_TICKS = 6; // pushed: one ask in 30 s still notices a stopped service
 const SAVE_URL = "/api/agent-bridge-poll/settings";
 const SAVE_TIMEOUT_MS = 120000; // the ADW waits for the restarted worker's first check
 const TICK_MS = 250;
@@ -72,6 +74,7 @@ export function createAgentBridgePoll({
   win = window,
   http,
   workerFeed = null,
+  live = null,
 }) {
   const tab = doc.getElementById("btn-poll-settings");
   const body = doc.getElementById("poll-settings-body");
@@ -275,7 +278,12 @@ export function createAgentBridgePoll({
 
   workerFeed?.subscribe((payload) => ABP.showWorkflow(payload));
   void ABP.poll();
-  win.setInterval(() => void ABP.poll(), POLL_MS);
+  live?.on("poll", () => void ABP.poll());
+  let ticks = 0;
+  win.setInterval(() => {
+    ticks += 1;
+    if (!live?.covers("poll") || ticks % COVERED_TICKS === 0) void ABP.poll();
+  }, POLL_MS);
   win.setInterval(() => ABP.tick(), TICK_MS);
   return ABP;
 }
