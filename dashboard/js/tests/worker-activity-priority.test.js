@@ -49,13 +49,31 @@ describe("Worker Activity top-five priority ranking", () => {
       },
       { id: "failed-1", status: "failed", last_update: "2026-11-05T04:00:00Z" },
     ];
-    const ranked = rankActiveTasks(tasks, 5);
+    const ranked = rankActiveTasks(
+      tasks,
+      5,
+      Date.parse("2026-11-05T04:30:00Z"),
+    );
     expect(ranked.map((t) => t.id)).toEqual([
       "failed-1",
       "stalled",
       "running-new",
       "running-old",
       "queued-old",
+    ]);
+  });
+
+  test("an old failure never pushes live work or newer results out", () => {
+    const tasks = [
+      { id: "old-fail", status: "failed", last_update: "2026-11-03T04:00:00Z" },
+      { id: "done", status: "succeeded", last_update: "2026-11-05T08:00:00Z" },
+      { id: "live", status: "running", last_update: "2026-11-05T09:00:00Z" },
+    ];
+    const now = Date.parse("2026-11-05T09:01:00Z");
+    expect(rankActiveTasks(tasks, 5, now).map((t) => t.id)).toEqual([
+      "live",
+      "done",
+      "old-fail",
     ]);
   });
 

@@ -3,13 +3,18 @@
 // the original single-row bridge workflow (bridge-workflow-render.js), each
 // row bound to one real, ranked task. Pure rendering: no DOM, no network, no
 // fabricated jobs — a slot with no real task says so explicitly.
-import { coarseStage, statusGroup } from "./bridge-workflow-render.js";
+import { coarseStage } from "./bridge-workflow-render.js";
 import { TextUtils } from "./text-utils.js";
 import {
   explicitWorkerEvents,
   explicitWorkerLifecycle,
 } from "./worker-activity-events.js";
 import { rankActiveTasks } from "./worker-activity-priority.js";
+import {
+  displayLabel,
+  displayStatus,
+  stalledIds,
+} from "./worker-display-status.js";
 
 const esc = TextUtils.esc;
 const ROW_COUNT = 5;
@@ -18,7 +23,8 @@ const ROW_BOX = { y: 6, w: 180, h: 42 };
 const ROW_BOX_X = [20, 240, 460, 680];
 const GROUP_COLOR = {
   queued: "#d6a900",
-  running: "#2674d9",
+  running: "#2b9b55",
+  stalled: "#e67700",
   completed: "#2b9b55",
   failed: "#c62828",
   cancelled: "#8a8a8a",
@@ -67,8 +73,8 @@ export function latestEventForTask(task, activityEvents) {
   )[0];
 }
 
-function renderTaskRow(task, index, activityEvents, isChanged) {
-  const group = statusGroup(task.status);
+function renderTaskRow(task, index, activityEvents, isChanged, stalled) {
+  const group = displayStatus(task, stalled);
   const stage = coarseStage(task.status);
   const idPrefix =
     index === 0 ? "worker-activity" : `worker-activity-row${index + 1}`;
@@ -90,7 +96,7 @@ function renderTaskRow(task, index, activityEvents, isChanged) {
   ]
     .filter(Boolean)
     .join(" ");
-  return `<div class="${classes}" data-worker-row-index="${index}" data-worker-row-task-id="${taskId}">${svg}<div class="worker-activity-row-meta"><span class="worker-activity-row-rank">#${index + 1}</span><span class="worker-activity-row-task"><strong>Task ${taskId}</strong> · ${esc(task.agent ?? "unknown agent")}</span><span class="worker-activity-row-status is-${esc(group)}"><span class="worker-activity-row-dot" aria-hidden="true"></span>${esc(task.status ?? "unknown")}</span><span class="worker-activity-row-event">${eventText}</span></div></div>`;
+  return `<div class="${classes}" data-worker-row-index="${index}" data-worker-row-task-id="${taskId}">${svg}<div class="worker-activity-row-meta"><span class="worker-activity-row-rank">#${index + 1}</span><span class="worker-activity-row-task"><strong>Task ${taskId}</strong> · ${esc(task.agent ?? "unknown agent")}</span><span class="worker-activity-row-status is-${esc(group)}"><span class="worker-activity-row-dot" aria-hidden="true"></span>${esc(displayLabel(task, group))}</span><span class="worker-activity-row-event">${eventText}</span></div></div>`;
 }
 
 function renderEmptyRow(index) {
@@ -120,6 +126,7 @@ export function renderWorkerActivityRows(payload, { changedIds } = {}) {
     ? ""
     : `<div class="worker-activity-rows-unavailable"><strong>Top active jobs unavailable</strong><p>${esc(payload?.tasks_error || payload?.fetch_error || "No task ledger is configured.")}</p><p class="am-dim">Job rows are not inferred without a real task ledger.</p></div>`;
   const ranked = available ? rankActiveTasks(payload.tasks, ROW_COUNT) : [];
+  const stalled = stalledIds(payload);
   const rows = [];
   for (let index = 0; index < ROW_COUNT; index += 1) {
     const task = ranked[index];
@@ -130,6 +137,7 @@ export function renderWorkerActivityRows(payload, { changedIds } = {}) {
             index,
             payload.activity_events,
             changed.has(String(task.id)),
+            stalled,
           )
         : renderEmptyRow(index),
     );

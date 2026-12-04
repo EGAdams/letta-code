@@ -1,4 +1,6 @@
 // Stable signatures for independently rendered Worker Activity sections.
+import { stalledIds } from "./worker-display-status.js";
+
 /** Signature of what the SVG/table/legend draw: not heartbeat timestamps. */
 export function taskSignature(payload) {
   return JSON.stringify({
@@ -8,6 +10,7 @@ export function taskSignature(payload) {
     t: payload?.tasks,
     p: payload?.provider_selection,
     w: payload?.worker?.status,
+    s: [...stalledIds(payload)],
   });
 }
 

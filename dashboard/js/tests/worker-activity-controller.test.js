@@ -248,7 +248,7 @@ describe("Worker Activity controller", () => {
           {
             id: "fail-1",
             status: "failed",
-            last_update: "2026-11-05T02:00:00Z",
+            last_update: new Date().toISOString(),
           },
           {
             id: "run-1",

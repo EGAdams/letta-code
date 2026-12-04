@@ -20,11 +20,20 @@ function idKey(task) {
   return String(task?.id ?? "");
 }
 
-// 0: failed (error). 1: stalled queued work. 2: running. 3: queued (not
-// stalled). 4: everything else (completed/cancelled/other — "recent results").
-function tierOf(task) {
+const HOUR_MS = 3_600_000;
+
+/** A failure from the last hour. Older ones are history: they stay in the
+ *  ledger table and "Recent failures", and must not crowd out live work. */
+function isFreshFailure(task, now) {
+  const at = Date.parse(timeKey(task));
+  return Number.isNaN(at) || now - at < HOUR_MS;
+}
+
+// 0: fresh failure. 1: stalled queued work. 2: running. 3: queued (not
+// stalled). 4: everything else ("recent results", older failures included).
+function tierOf(task, now) {
   const group = statusGroup(task?.status);
-  if (group === "failed") return 0;
+  if (group === "failed" && isFreshFailure(task, now)) return 0;
   if (isStalledTask(task)) return 1;
   if (group === "running") return 2;
   if (group === "queued") return 3;
@@ -47,7 +56,7 @@ function compareWithinTier(tier) {
 /** Up to `limit` real tasks, highest priority first. Duplicate ids in the
  *  supplied ledger collapse to their first occurrence rather than repeating a
  *  job across two rows. */
-export function rankActiveTasks(tasks, limit = 5) {
+export function rankActiveTasks(tasks, limit = 5, now = Date.now()) {
   const seen = new Set();
   const unique = [];
   for (const task of Array.isArray(tasks) ? tasks : []) {
@@ -59,7 +68,7 @@ export function rankActiveTasks(tasks, limit = 5) {
   }
   const byTier = new Map();
   for (const task of unique) {
-    const tier = tierOf(task);
+    const tier = tierOf(task, now);
     if (!byTier.has(tier)) byTier.set(tier, []);
     byTier.get(tier).push(task);
   }
