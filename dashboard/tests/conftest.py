@@ -10,6 +10,12 @@ if DASHBOARD_DIR not in sys.path:
 
 
 @pytest.fixture(autouse=True)
+def _no_live_notes_activity(tmp_path, monkeypatch):
+    """The Notes tests send bad requests on purpose; each one became a row on the live Worker Activity page."""
+    monkeypatch.setenv('NOTES_ACTIVITY_LOG', str(tmp_path / 'notes_activity.jsonl'))
+
+
+@pytest.fixture(autouse=True)
 def _no_report_auditor(monkeypatch):
     """Report tabs get a second opinion from the rol_finances auditor, which
     reads the PDF beside each report. Tests build one-line fake report.html

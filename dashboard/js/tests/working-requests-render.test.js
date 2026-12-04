@@ -50,3 +50,31 @@ test("closed requests retain their reason and do not count as open", () => {
   expect(html).toContain("No open requests");
   expect(html).toContain("Superseded");
 });
+
+test("active, blocked, upcoming and older work are kept apart, each request once", () => {
+  const job = (request_id, phase, days) => ({
+    request_id,
+    title: request_id,
+    phase,
+    since_progress_seconds: days * 86400,
+  });
+  const html = renderWorkingRequests({
+    requests: {
+      available: true,
+      open: [
+        job("rq_old", "blocked", 9),
+        job("rq_stuck", "blocked", 1),
+        job("rq_next", "queued", 0),
+        job("rq_now", "running", 0),
+      ],
+    },
+  });
+  const at = (text) => html.indexOf(text);
+  expect(at("Active (1)")).toBeLessThan(at('"rq_now"'));
+  expect(at('"rq_now"')).toBeLessThan(at("Blocked (1)"));
+  expect(at("Blocked (1)")).toBeLessThan(at('"rq_stuck"'));
+  expect(at('"rq_stuck"')).toBeLessThan(at("Upcoming (1)"));
+  expect(at("Upcoming (1)")).toBeLessThan(at('"rq_next"'));
+  expect(at('"rq_next"')).toBeLessThan(at("Older, no progress for 3 days (1)"));
+  expect((html.match(/data-request-id=/g) || []).length).toBe(4);
+});
