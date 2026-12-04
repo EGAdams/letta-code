@@ -19,13 +19,14 @@ def dashboard_topics() -> dict[str, list[Path]]:
     """Topic -> the files (or whole folders) whose change it stands for."""
     import adw_prompts
     from adw_debugger.settings import FileAndEnvSettings
-    from monitoring import worker_activity
+    from monitoring import agent_bridge_poll, worker_activity
     from voice import note_repository
 
     package = Path(os.environ.get('ADW_AGENT_BLOCKS_PACKAGE', '~/agent_blocks/lancedb_memory')).expanduser()
     snapshot = Path(os.environ.get('WORKER_ACTIVITY_SNAPSHOT') or worker_activity.DEFAULT_SNAPSHOT).expanduser()
     supervisor = Path(os.environ.get('MACHINE_SUPERVISOR_ROOT') or '~/.local/share/machine_supervisor').expanduser()
     return {
+        'poll': [agent_bridge_poll.STATE_PATH],
         'worker': [snapshot, worker_activity.DEFAULT_ESCALATION_STATE],
         'activity': [package.parent / 'adws' / 'adw_data' / 'post_office' / 'events.jsonl'],
         'notes': [Path(note_repository.build_note_repository().directory)],

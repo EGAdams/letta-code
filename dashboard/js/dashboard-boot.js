@@ -181,7 +181,13 @@ const WI = createWslInterop({ doc, http, viewNav });
 const WKR = createWorkerActivity({ doc, win, http, live });
 const WOK = createWorkingOn({ doc, http });
 createDashboardVersion({ doc });
-const ABP = createAgentBridgePoll({ doc, win, http, workerFeed: WKR });
+const ABP = createAgentBridgePoll({
+  doc,
+  win,
+  http,
+  workerFeed: WKR,
+  live,
+});
 const PRN = createPrinterPanel({ doc, win, http });
 const SM = createServerManager({ doc, http, nav, viewNav, tabFactory });
 const SVC = createServiceManagement({ doc, win, http, nav, viewNav });
