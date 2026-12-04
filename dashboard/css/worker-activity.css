@@ -32,14 +32,13 @@
 .bridge-summary.is-muted { color: #8a6d00; }
 .bridge-chip { border: 1px solid #bbb; border-radius: 999px; padding: 2px 9px; background: #fafafa; color: #333; }
 .bridge-chip.is-queued { border-color: #b8860b; background: #fff8d8; }
-.bridge-chip.is-running { border-color: #2674d9; background: #eaf2ff; }
-.bridge-chip.is-running.has-running { border-color: #b8860b; background: #fff8d8; }
-.bridge-running-indicator { display: inline-block; width: .62em; height: .62em; margin-right: 4px; border-radius: 50%; background: #f4c400; box-shadow: 0 0 0 2px #fff3a6; animation: bridge-running-pulse 1s ease-in-out infinite; vertical-align: .05em; }
+.bridge-chip.is-running { border-color: #2b9b55; background: #eaf7ee; }
+.bridge-running-indicator { display: inline-block; width: .62em; height: .62em; margin-right: 4px; border-radius: 50%; background: #2b9b55; box-shadow: 0 0 0 2px #bfe8cc; animation: bridge-running-pulse 1s ease-in-out infinite; vertical-align: .05em; }
 .bridge-chip.is-completed { border-color: #2b9b55; background: #eaf7ee; }
 .bridge-chip.is-failed { border-color: #c62828; background: #fdecec; color: #8e1b1b; }
 .bridge-summary-note { color: #777; font-size: .78rem; }
 .bridge-workflow-note.is-unavailable { color: #8a6d00; border-left: 4px solid #b8860b; background: #fff8d8; padding: 6px 10px; }
-@keyframes bridge-running-pulse { 50% { opacity: .35; box-shadow: 0 0 0 4px #fff3a6; } }
+@keyframes bridge-running-pulse { 50% { opacity: .35; box-shadow: 0 0 0 4px #bfe8cc; } }
 @media (prefers-reduced-motion: reduce) {
   .bridge-running-indicator { animation: none; }
 }
@@ -49,10 +48,13 @@
 .worker-activity-failures li { margin: 5px 0; }
 .worker-failure-error { color: #8e1b1b; font-family: monospace; font-size: .8rem; word-break: break-word; }
 .worker-activity-table-wrap { overflow-x: auto; }
-.worker-task-running td { background: #eaf2ff; }
+.worker-task-running td { background: #dff5e5; }
+.worker-task-completed td { background: #f4fbf6; }
+.worker-task-stalled td { background: #ffe5c7; }
+.worker-task-cancelled td, .worker-task-other td { color: #777; }
 .worker-legend .worker-swatch.is-failed { box-shadow: 0 0 0 2px #e53935; }
 .worker-legend .worker-status.is-failed { color: #ff8a80; }
-.worker-legend .worker-status.is-running { color: #9cc7ff; }
+.worker-legend .worker-status.is-running { color: #8fe0a8; }
 .worker-legend .worker-status.is-queued { color: #ffe082; }
 
 /* Worker Activity top-five-jobs view: five compact rows of the same four
@@ -73,7 +75,8 @@
 .worker-activity-row-task strong { font-weight: 700; }
 .worker-activity-row-dot { display: inline-block; width: .6em; height: .6em; border-radius: 50%; margin-right: 4px; vertical-align: -0.05em; background: #8a8a8a; }
 .worker-activity-row-status.is-failed .worker-activity-row-dot { background: #c62828; }
-.worker-activity-row-status.is-running .worker-activity-row-dot { background: #2674d9; animation: bridge-running-pulse 1s ease-in-out infinite; }
+.worker-activity-row-status.is-stalled .worker-activity-row-dot { background: #e67700; }
+.worker-activity-row-status.is-running .worker-activity-row-dot { background: #2b9b55; animation: bridge-running-pulse 1s ease-in-out infinite; }
 .worker-activity-row-status.is-queued .worker-activity-row-dot { background: #d6a900; }
 .worker-activity-row-status.is-completed .worker-activity-row-dot { background: #2b9b55; }
 .worker-activity-row-event { color: #555; overflow-wrap: anywhere; }

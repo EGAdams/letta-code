@@ -10,6 +10,7 @@ import {
 } from "./worker-activity-events.js";
 import { renderWorkerActivityRows } from "./worker-activity-rows-render.js";
 
+import { displayStatus, stalledIds } from "./worker-display-status.js";
 import { renderWorkerEscalation } from "./worker-escalation-render.js";
 import { renderWorkerRequests } from "./worker-requests-render.js";
 
@@ -211,10 +212,11 @@ export function renderWorkerTasks(payload) {
     return `<div class="worker-activity-unavailable"><strong>Task activity unavailable</strong><p>${esc(payload.tasks_error || payload.fetch_error || "No task source reported.")}</p><p class="am-dim">Task counts, worker positions and queue health are not inferred without a real task ledger.</p></div>`;
   }
   const tasks = payload.tasks || [];
+  const stalled = stalledIds(payload);
   const rows = tasks
     .map(
       (task) =>
-        `<tr class="worker-task-${esc(statusGroup(task.status))}">${fields.map(([key]) => `<td>${esc(task[key] ?? "—")}</td>`).join("")}</tr>`,
+        `<tr class="worker-task-${esc(displayStatus(task, stalled))}">${fields.map(([key]) => `<td>${esc(task[key] ?? "—")}</td>`).join("")}</tr>`,
     )
     .join("");
   const stale = payload.snapshot_stale

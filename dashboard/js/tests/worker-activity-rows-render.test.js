@@ -51,6 +51,30 @@ describe("Worker Activity five-row view", () => {
     expect(html).not.toContain("codex-duplicate-row");
   });
 
+  test("shows a task the supervisor reports as not progressing as stalled, in words too", () => {
+    const tasks = [
+      { id: "r", status: "running" },
+      { id: "s", status: "running" },
+      { id: "done", status: "succeeded" },
+    ];
+    const alerts = [
+      { task_id: "s", tier: "diagnose" },
+      { task_id: "r", tier: "warn" },
+      { task_id: "done", tier: "incident" },
+    ];
+    const live = { available: true, stale: false, alerts };
+    const html = renderWorkerActivityRows(ledger(tasks, { escalation: live }));
+    expect(html.match(/worker-activity-row-status is-stalled/g)).toHaveLength(
+      1,
+    );
+    expect(html).toContain("running (stalled)");
+    expect(html).toContain("worker-activity-row-status is-completed");
+    const old = renderWorkerActivityRows(
+      ledger(tasks, { escalation: { ...live, stale: true } }),
+    );
+    expect(old).not.toContain("is-stalled");
+  });
+
   test("gives each row a distinguishable status indicator matching its real status group", () => {
     const html = renderWorkerActivityRows(
       ledger([
