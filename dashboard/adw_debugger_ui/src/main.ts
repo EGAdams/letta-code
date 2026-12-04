@@ -50,6 +50,18 @@ export function mountAdwDebugger(
     isPushed: () => live.covers("adws"),
     pushedMs: 30000,
   });
+  const inSight = () =>
+    view.classList.contains("active") && doc.visibilityState !== "hidden";
+  const supervisor = new PollingSupervisorSource(new FetchJson(), timer, {
+    url: "/api/live-activity",
+    activeMs: 3000,
+    idleMs: 15000,
+    retryStepMs: 2000,
+    retryMaxMs: 15000,
+    isActive: inSight,
+    isPushed: () => live.covers("supervisor"),
+    pushedMs: 30000,
+  });
   const controller = new DebuggerController({
     source,
     selection: new NewestRunPolicy(),
@@ -59,21 +71,14 @@ export function mountAdwDebugger(
     legacy: new DomLegacyTerminal(stream),
     clock: new ServerAlignedClock(),
     timer,
-    supervisor: new PollingSupervisorSource(new FetchJson(), timer, {
-      url: "/api/live-activity",
-      activeMs: 3000,
-      idleMs: 15000,
-      retryStepMs: 2000,
-      retryMaxMs: 15000,
-      isActive: () =>
-        view.classList.contains("active") && doc.visibilityState !== "hidden",
-    }),
+    supervisor,
     machines: ["", "SQMC", "BATI", "R46", "DAD"],
   });
   const app: App = createApp(DebuggerPanel, { controller });
   app.mount(host);
   controller.start();
   const unfollow = live.on("adws", () => source.wake());
+  const unfollowSupervisor = live.on("supervisor", () => supervisor.pushed());
 
   // Out of sight the feed is read every 5 s; the moment the tab is opened, read it now.
   const wake = () => controller.wake();
@@ -84,6 +89,7 @@ export function mountAdwDebugger(
     controller,
     unmount() {
       unfollow();
+      unfollowSupervisor();
       watcher.disconnect();
       doc.removeEventListener("visibilitychange", wake);
       controller.dispose();
