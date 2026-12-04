@@ -111,36 +111,38 @@ def test_invalid_thresholds_are_rejected(values):
         sup.Thresholds(*values)
 
 
-def test_gateway_head_is_added_and_ages_while_unclaimed():
-    from monitoring.supervisor_contracts import LedgerObservation
+def _queued(task_id, lane="general", **extra):
+    return {"task_id": task_id, "state": "queued", "agent": "x", "workspace": lane, "lane": lane, "operation": "inspect",
+            "attempts": 0, "created_at": 1000, "updated_at": 1000, "claimed_at": None, **extra}
+
+
+def _read(tasks, complete=True, local=()):
+    from monitoring.supervisor_contracts import LedgerObservation, TaskObservation
     from monitoring.supervisor_sources import GatewayAwareLedgerReader
 
     class Local:
         def read(self, now):
-            return LedgerObservation(tasks=[], source="local-post-office", updated_at=now)
+            return LedgerObservation(tasks=[TaskObservation(id=i, status="running") for i in local],
+                                     source="local-post-office", updated_at=now)
 
-    head = ["t_" + "a" * 24]
-    reader = GatewayAwareLedgerReader(Local(), lambda: head[0])
-    first = reader.read(1000.0)
-    assert [t.id for t in first.tasks] == head and not first.coverage_complete
-    later = reader.read(1700.0)
-    assert later.tasks[0].queued_at == 1000.0   # age keeps growing, first-seen is kept
-    head[0] = None
-    assert reader.read(1800.0).tasks == [] and reader._first_seen == {}
+    return GatewayAwareLedgerReader(
+        Local(), lambda: {"complete": complete, "lanes": ["general", "cashy-r46"], "tasks": tasks}).read(5000.0)
 
 
-def test_empty_general_queue_does_not_prove_pinned_lanes_are_empty():
-    from monitoring.supervisor_contracts import LedgerObservation
-    from monitoring.supervisor_sources import GatewayAwareLedgerReader
+def test_a_task_waiting_in_a_pinned_lane_is_seen_with_its_real_age():
+    seen = _read([_queued("t_1"), _queued("t_2", "cashy-r46", created_at=1200),
+                  _queued("t_3", attempts=1, updated_at=4000), _queued("t_4", state="running")])
+    assert [(t.id, t.queued_at) for t in seen.tasks] == [("t_1", 1000.0), ("t_2", 1200.0), ("t_3", 4000.0)]
+    assert seen.coverage_complete and "cashy-r46 1, general 2" in seen.coverage_reason
 
-    class Local:
-        def read(self, now):
-            return LedgerObservation(tasks=[], source='local-post-office', updated_at=now)
 
-    result = GatewayAwareLedgerReader(Local(), lambda: None).read(1000)
-    assert result.tasks == []
-    assert not result.coverage_complete
-    assert 'pinned' in result.coverage_reason.lower()
+def test_a_task_the_local_ledger_already_has_is_not_counted_twice():
+    assert [(t.id, t.status) for t in _read([_queued("t_1")], local=["t_1"]).tasks] == [("t_1", "running")]
+
+
+def test_a_partial_inventory_is_not_called_complete():
+    seen = _read([], complete=False)
+    assert seen.tasks == [] and not seen.coverage_complete and "Only part" in seen.coverage_reason
 
 
 def test_unreachable_gateway_is_reported_not_an_empty_queue():

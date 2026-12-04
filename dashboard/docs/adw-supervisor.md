@@ -42,17 +42,18 @@ installed or started. No dashboard/bridge service was restarted. The failed task
 The supervisor makes no model calls, delivers no external notifications, changes
 no credentials, restarts no worker, and never claims/retries task records.
 
-## Visibility limit
+## What it can see
 
-Local post-office records only cover tasks already handed off locally. Tasks
-still queued only at the remote gateway, or refused before handoff, are invisible.
-Every snapshot therefore includes `coverage_complete: false` and the reason.
-`ok: true` means the available local observations were read and evaluated;
-**it does not mean the entire remote queue is healthy**.
+It reads the local post-office records and, from the gateway, every queued task in every
+lane, including the lanes pinned to one machine (`GET /monitor/queue`), and the gateway's own
+open alerts (`GET /monitor/watch`). `coverage_complete` is true only when both were read in
+full; otherwise `coverage_reason` says what is missing. `ok: true` still means only that the
+observations were read and evaluated.
 
-A full solution needs a separately authenticated, read-only gateway queue reader.
-Do not use `/worker/tasks/next` for observation: the worker path can perform lease
-maintenance. Do not reuse a privileged worker credential for a new monitor API.
+Both routes take a monitor token, kept in `~/.config/agent_bridge/monitor_token` (0600). It is
+separate from every worker and client token and works nowhere else: it can't claim, submit or
+read a task. Don't use `/worker/tasks/next` for observation: that path performs lease
+maintenance. Issue one on the gateway host with `php bin/issue_token.php monitor <label>`.
 
 ## Run one observation
 
@@ -146,9 +147,7 @@ Still pending:
    budget/subtype/PID/IDs and closed lifecycle objects. The original failed task
    cannot resume its non-persisted Claude conversation, and its journal prevents
    rerunning the same write ID.
-2. A read-only gateway queue inventory with bounded retention/pagination, freshness
-   and explicit scope; then an adapter behind `ITaskLedgerReader`. This requires
-   remote API/security review and deployment, which this repair did not perform.
+2. Done 2026-12-04: the read-only gateway queue inventory (see "What it can see").
 3. Authenticated runtime readiness probes, independent second-opinion dispatch and
    incident delivery. Current implementation records recommendations only. Reuse
    `IAgentAdapter` and existing `IPhase` ADW machinery at the composition boundary;
