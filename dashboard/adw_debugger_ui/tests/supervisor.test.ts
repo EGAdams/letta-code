@@ -131,6 +131,23 @@ describe("supervisor polling source", () => {
     expect(pages.at(-1)?.supervisor_events[0].machine).toBe("R46");
   });
 
+  it("reads when this machine's records move, and never asks another machine for it", async () => {
+    const http = new HttpByUrl(() => supPage([]));
+    const source = new PollingSupervisorSource(http, new FakeTimer(), OPTIONS);
+    source.start();
+    source.pushed(); // moved while the first read was still out: one more read follows it
+    await settle();
+    source.pushed();
+    await settle();
+    expect(http.urls.length).toBeGreaterThanOrEqual(2);
+    source.setMachine("R46");
+    await settle();
+    const before = http.urls.length;
+    source.pushed();
+    await settle();
+    expect(http.urls.length).toBe(before);
+  });
+
   it("reports a failed read as a connection problem and backs off", async () => {
     const http = new HttpByUrl(() => new Error("Failed to fetch"));
     const timer = new FakeTimer();

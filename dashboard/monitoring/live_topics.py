@@ -24,12 +24,15 @@ def dashboard_topics() -> dict[str, list[Path]]:
 
     package = Path(os.environ.get('ADW_AGENT_BLOCKS_PACKAGE', '~/agent_blocks/lancedb_memory')).expanduser()
     snapshot = Path(os.environ.get('WORKER_ACTIVITY_SNAPSHOT') or worker_activity.DEFAULT_SNAPSHOT).expanduser()
+    supervisor = Path(os.environ.get('MACHINE_SUPERVISOR_ROOT') or '~/.local/share/machine_supervisor').expanduser()
     return {
         'worker': [snapshot, worker_activity.DEFAULT_ESCALATION_STATE],
         'activity': [package.parent / 'adws' / 'adw_data' / 'post_office' / 'events.jsonl'],
         'notes': [Path(note_repository.build_note_repository().directory)],
         'prompts': [Path(adw_prompts.PROMPTS_FILE)],
         'adws': [Path(FileAndEnvSettings().load().db_path + '-wal')],     # a write lands here; a read changes nothing
+        'supervisor': [supervisor, supervisor / 'incidents', supervisor / 'mail_outbox',
+                       *(path for path in (supervisor / 'handoffs').rglob('*') if path.is_dir())],
     }
 
 
