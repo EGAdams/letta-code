@@ -13,6 +13,7 @@ const IDLE_MS = 15000;
 const AGAIN_MS = 200; // it changed during the read that just ended
 const MAX_TERMINAL_LINES = 3000;
 const MAX_RECORDS = 1500;
+const MAX_TERMINAL_TASKS = 4; // the most recently active, over every machine
 const CURRENT_KINDS = new Set(["status", "heartbeat", "timer", "blocker"]);
 const BAD =
   /blocked|failed|stalled|stale|escalated|undelivered|failing|not fixed|unresolved/;
@@ -50,6 +51,14 @@ export function matches(event, { machine = "", agent = "", text = "" }) {
     .includes(needle);
 }
 
+/** Keys of every task older than the `limit` most recently active ones. */
+export function olderTasks(groups, limit = MAX_TERMINAL_TASKS) {
+  return [...groups]
+    .sort((a, b) => a[1].latest - b[1].latest)
+    .slice(0, -limit)
+    .map(([key]) => key);
+}
+
 export function createLiveActivity({
   doc = document,
   win = window,
@@ -65,6 +74,7 @@ export function createLiveActivity({
   const gaps = new Map(); // machine -> [text]
   const announced = new Set();
   const terminalNodes = [];
+  const taskGroups = new Map(); // machine|task -> { latest, nodes } on screen
   const cursors = new Map();
   const timers = new Map();
   let hidden = new Set();
@@ -139,12 +149,17 @@ export function createLiveActivity({
     if (!events.length) return;
     const follow =
       stream.scrollHeight - stream.scrollTop - stream.clientHeight <= 24;
+    let group;
     const add = (node) => {
       stream.appendChild(node);
       terminalNodes.push(node);
+      group.nodes.push(node);
     };
     for (const event of events) {
       const key = `${event.machine}|${event.task_id}`;
+      group = taskGroups.get(key) ?? { latest: 0, nodes: [] };
+      taskGroups.set(key, group);
+      group.latest = Math.max(group.latest, Date.parse(event.at) || 0);
       if (event.kind === "task.stalled") {
         const once = `${key}|stalled|${event.at}`;
         if (announced.has(once)) continue;
@@ -160,6 +175,11 @@ export function createLiveActivity({
         );
       }
       add(lineNode(terminalLine(event), event.state));
+    }
+    for (const key of olderTasks(taskGroups)) {
+      for (const node of taskGroups.get(key).nodes) node.remove();
+      taskGroups.delete(key);
+      announced.delete(key); // its heading returns if the task becomes active again
     }
     while (terminalNodes.length > MAX_TERMINAL_LINES)
       terminalNodes.shift().remove();
