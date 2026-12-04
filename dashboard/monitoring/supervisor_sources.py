@@ -1,9 +1,10 @@
-"""Read-only ledger Adapter strategies. None calls a worker API; the gateway one only peeks the queue head."""
+"""Read-only ledger Adapter strategies. None claims work; the gateway one only lists the queue."""
 from __future__ import annotations
 
 import importlib
 import json
 import sys
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -70,43 +71,46 @@ class PostOfficeLedgerReader:
 
 
 class GatewayAwareLedgerReader:
-    """Decorator: add the task waiting at the gateway's head, which no local file can show.
+    """Decorator: add every task waiting at the gateway, in every lane, which no local file can show.
 
-    A task nobody has claimed exists only on the gateway, so while one long task holds
-    the worker, a queued diagnostic is invisible locally. `head` asks the gateway for
-    the oldest queued task id (a read-only peek, nothing is claimed). The gateway gives
-    the id and no time, so the age is how long this reader has watched that id at the
-    head: a floor, never an overstatement. Oldest-first order means the head's age is
-    the queue's age. If the gateway can't be asked, coverage says so rather than
-    claiming an empty queue.
+    A task nobody has claimed exists only on the gateway. `inventory` is its read-only list of
+    queued and running tasks (GET /monitor/queue), including the lanes pinned to one machine, so a
+    task waiting for a machine that is down is seen here too. Running tasks are left to the
+    gateway's own watch: it holds their leases. If the gateway can't be asked, coverage says so
+    rather than claiming an empty queue.
     """
 
-    def __init__(self, inner: ITaskLedgerReader, head: Callable[[], str | None]) -> None:
+    def __init__(self, inner: ITaskLedgerReader, inventory: Callable[[], dict]) -> None:
         self._inner = inner
-        self._head = head
-        self._first_seen: dict[str, float] = {}
+        self._inventory = inventory
 
     def read(self, now: float) -> LedgerObservation:
         observation = self._inner.read(now)
         try:
-            head = self._head()
+            raw = self._inventory()
+            queued = [task for task in raw["tasks"] if task["state"] == "queued"]
+            waiting = [self._observe(task) for task in queued]
+            complete, lanes = raw["complete"] is True, len(raw["lanes"])
         except Exception as error:  # noqa: BLE001 -- an unreachable gateway is a finding, not a crash
             return observation.model_copy(update={
                 "coverage_complete": False,
                 "coverage_reason": f"Gateway queue could not be checked ({type(error).__name__}); queue health is unknown."})
-        self._first_seen = {key: value for key, value in self._first_seen.items() if key == head}
-        # /tasks/next sees only the unpinned general lane. It is useful for
-        # detecting a stall, but can never prove that every worker's queue is
-        # covered. Preserve that distinction even when the general head is empty.
+        by_lane = ", ".join(f"{lane} {count}" for lane, count in sorted(Counter(task["lane"] for task in queued).items()))
         coverage = {
-            "coverage": "gateway-head+local-post-office",
-            "coverage_complete": False,
-            "coverage_reason": "General gateway queue head checked; worker-pinned lanes and the rest of the queue are not inventoried.",
+            "coverage": "gateway-queue+local-post-office",
+            "coverage_complete": complete and observation.tasks is not None and not observation.error,
+            "coverage_reason": f"All {lanes} gateway lanes checked, the machine-pinned ones included; waiting: {by_lane or 'none'}."
+            if complete else f"Only part of the gateway queue could be read; waiting in that part: {by_lane or 'none'}.",
         }
-        if head is None or observation.tasks is None:
+        if observation.tasks is None:
             return observation.model_copy(update=coverage)
-        tasks = list(observation.tasks)
-        if head not in {task.id for task in tasks}:
-            first = self._first_seen.setdefault(head, now)
-            tasks.append(TaskObservation(id=head, status="queued", queued_at=first, last_update=first))
+        known = {task.id for task in observation.tasks}
+        tasks = [*observation.tasks, *(task for task in waiting if task.id not in known)]
         return observation.model_copy(update={"tasks": tasks, **coverage})
+
+    @staticmethod
+    def _observe(task: dict) -> TaskObservation:
+        # A retried task has been waiting since it was put back, not since it was first asked for.
+        since = float(task["updated_at"] if task["attempts"] else task["created_at"])
+        return TaskObservation(id=task["task_id"], status="queued", attempts=task["attempts"], queued_at=since,
+                               last_update=since, agent=task["agent"], lane=task["lane"])

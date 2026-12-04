@@ -7,10 +7,8 @@ restarts, or mutates task records.
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
-import sys
 import tempfile
 import time
 import urllib.request
@@ -79,24 +77,13 @@ def _worker_diagnostic(tasks: list[dict] | None, now: float) -> dict | None:
 
 
 DEFAULT_GATEWAY_URL = "https://bridge.americansjewelry.com/api/agent-bridge/v1"
-DEFAULT_TOKEN_FILE = "~/.config/agent_bridge/worker_token"
+DEFAULT_TOKEN_FILE = "~/.config/agent_bridge/monitor_token"      # read-only: /monitor/* and nothing else
 
 
-def gateway_head(package: Path, url: str, token_file: Path) -> Callable[[], str | None]:
-    """The one place that names the concrete gateway client: a read-only peek at the queue head."""
-    def head() -> str | None:
-        if str(package) not in sys.path:
-            sys.path.insert(0, str(package))
-        http = importlib.import_module("agent_bridge_worker.adapters.http_gateway")
-        gateway = http.HttpTaskGateway(url, token_file.read_text(encoding="utf-8").strip(), timeout_seconds=10)
-        return gateway.next()
-    return head
-
-
-def gateway_alerts(url: str, token_file: Path, timeout: float = 10) -> Callable[[], dict]:
-    """The one place that names the gateway's alert route: GET /alerts with the worker token, read-only."""
+def gateway_json(url: str, path: str, token_file: Path, timeout: float = 10) -> Callable[[], dict]:
+    """The one place that asks the gateway anything: a GET with the read-only monitor token."""
     def read() -> dict:
-        request = urllib.request.Request(f"{url}/alerts", headers={
+        request = urllib.request.Request(url + path, headers={
             "Authorization": "Bearer " + token_file.read_text(encoding="utf-8").strip(),
             "Accept": "application/json", "User-Agent": "adw-supervisor/1"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -159,8 +146,7 @@ def run_cycle(
         "unknown_task_ids": unknown,
         "worker_diagnostic": _worker_diagnostic(tasks if not observation.stale else None, now),
         "worker_lanes": _worker_lanes(now),
-        # Waiting tasks as this supervisor saw them: the local ledger plus the gateway's queue head, so a task
-        # queued only at the gateway is counted. A lower bound (the gateway shows only the head).
+        # Waiting tasks as this supervisor saw them: the local ledger plus every lane of the gateway's queue.
         "queued_count": sum(1 for task in (tasks or []) if task.get("status") in {"queued", "pending"}),
         "models": models,
         # The gateway's own queue watch, which keeps running while this machine is down. Read here so the
@@ -180,12 +166,12 @@ def main() -> None:
     package = Path(os.environ.get("ADW_AGENT_BLOCKS_PACKAGE", "~/agent_blocks/lancedb_memory")).expanduser()
     reader = (FileLedgerReader(ledger) if os.environ.get("WORKER_ACTIVITY_SNAPSHOT")
               else PostOfficeLedgerReader(package))
-    token_file = Path(os.environ.get("BRIDGE_WORKER_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
+    token_file = Path(os.environ.get("BRIDGE_MONITOR_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
+    watch = None
     if token_file.is_file() and not os.environ.get("ADW_SUPERVISOR_NO_GATEWAY"):
-        reader = GatewayAwareLedgerReader(reader, gateway_head(
-            package, os.environ.get("BRIDGE_GATEWAY_URL", DEFAULT_GATEWAY_URL), token_file))
-    watch = (gateway_alerts(os.environ.get("BRIDGE_GATEWAY_URL", DEFAULT_GATEWAY_URL), token_file)
-             if token_file.is_file() and not os.environ.get("ADW_SUPERVISOR_NO_GATEWAY") else None)
+        url = os.environ.get("BRIDGE_GATEWAY_URL", DEFAULT_GATEWAY_URL)
+        reader = GatewayAwareLedgerReader(reader, gateway_json(url, "/monitor/queue", token_file))
+        watch = gateway_json(url, "/monitor/watch", token_file)
     interval = float(os.environ.get("ADW_SUPERVISOR_POLL_SECONDS", "20"))
     if not 1 <= interval <= 3600:
         parser.error("poll interval must be between 1 and 3600 seconds")
