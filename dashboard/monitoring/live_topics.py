@@ -18,6 +18,7 @@ _HEADER = struct.Struct('iIII')
 def dashboard_topics() -> dict[str, list[Path]]:
     """Topic -> the files (or whole folders) whose change it stands for."""
     import adw_prompts
+    from adw_debugger.settings import FileAndEnvSettings
     from monitoring import worker_activity
     from voice import note_repository
 
@@ -28,6 +29,7 @@ def dashboard_topics() -> dict[str, list[Path]]:
         'activity': [package.parent / 'adws' / 'adw_data' / 'post_office' / 'events.jsonl'],
         'notes': [Path(note_repository.build_note_repository().directory)],
         'prompts': [Path(adw_prompts.PROMPTS_FILE)],
+        'adws': [Path(FileAndEnvSettings().load().db_path + '-wal')],     # a write lands here; a read changes nothing
     }
 
 

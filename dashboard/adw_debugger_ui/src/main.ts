@@ -2,6 +2,8 @@
 // a concrete class. Loaded by its own <script type="module"> tag, the same way
 // terminal-page.js is, and mounts directly above the existing #terminal-stream.
 import { type App, createApp } from "vue";
+// @ts-expect-error -- plain JavaScript, shared with the dashboard page; one socket per page
+import { dashboardLive } from "../../js/implementation/dashboard-live.js";
 import { DebuggerController } from "./controller";
 import { NewestRunPolicy } from "./domain/run-selection";
 import { ProgressTimeoutStallPolicy } from "./domain/stall-policy";
@@ -36,16 +38,20 @@ export function mountAdwDebugger(
   toolbar.parentNode!.insertBefore(host, toolbar);
 
   const timer = new WindowTimer();
+  const live = dashboardLive(window);
+  const source = new PollingEventSource(new FetchJson(), timer, {
+    url: "/api/adw-debugger/feed",
+    activeMs: 500,
+    idleMs: 5000,
+    retryStepMs: 1000,
+    retryMaxMs: 5000,
+    isActive: () =>
+      view.classList.contains("active") && doc.visibilityState !== "hidden",
+    isPushed: () => live.covers("adws"),
+    pushedMs: 30000,
+  });
   const controller = new DebuggerController({
-    source: new PollingEventSource(new FetchJson(), timer, {
-      url: "/api/adw-debugger/feed",
-      activeMs: 500,
-      idleMs: 5000,
-      retryStepMs: 1000,
-      retryMaxMs: 5000,
-      isActive: () =>
-        view.classList.contains("active") && doc.visibilityState !== "hidden",
-    }),
+    source,
     selection: new NewestRunPolicy(),
     stall: new ProgressTimeoutStallPolicy(),
     renderer: new LastGoodDiagramRenderer(),
@@ -67,6 +73,7 @@ export function mountAdwDebugger(
   const app: App = createApp(DebuggerPanel, { controller });
   app.mount(host);
   controller.start();
+  const unfollow = live.on("adws", () => source.wake());
 
   // Out of sight the feed is read every 5 s; the moment the tab is opened, read it now.
   const wake = () => controller.wake();
@@ -76,6 +83,7 @@ export function mountAdwDebugger(
   return {
     controller,
     unmount() {
+      unfollow();
       watcher.disconnect();
       doc.removeEventListener("visibilitychange", wake);
       controller.dispose();

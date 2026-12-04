@@ -118,6 +118,26 @@ describe("polling event source", () => {
     expect(timer.pending).toHaveLength(1); // still one timer chain, not two
   });
 
+  it("reads on each push, once more for a push during a read, and else only as a slow fallback", async () => {
+    const http = new ScriptedHttp([page([], []), page([], []), page([], [])]);
+    const timer = new FakeTimer();
+    const source = new PollingEventSource(http, timer, {
+      ...OPTIONS,
+      isPushed: () => true,
+      pushedMs: 30000,
+    });
+    source.start();
+    source.wake(); // arrives while the first read is still open
+    await settle();
+    expect(timer.pending[0].ms).toBe(0);
+    timer.fire();
+    await settle();
+    expect(timer.pending[0].ms).toBe(30000);
+    source.wake();
+    await settle();
+    expect(http.urls).toHaveLength(3);
+  });
+
   it("stops asking once stopped", async () => {
     const http = new ScriptedHttp([page([], [])]);
     const timer = new FakeTimer();

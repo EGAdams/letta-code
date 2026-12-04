@@ -20,6 +20,9 @@ export interface PollingOptions {
   retryStepMs: number;
   retryMaxMs: number;
   isActive: () => boolean;
+  /** True while something else says when to read, through wake(): the timer is then only a fallback. */
+  isPushed?: () => boolean;
+  pushedMs?: number;
 }
 
 export class PollingEventSource implements IAdwEventSource {
@@ -28,6 +31,7 @@ export class PollingEventSource implements IAdwEventSource {
   private handle: unknown = null;
   private running = false;
   private inflight = false;
+  private wokenMeanwhile = false;
   private failures = 0;
 
   constructor(
@@ -57,7 +61,11 @@ export class PollingEventSource implements IAdwEventSource {
   }
 
   wake(): void {
-    if (!this.running || this.inflight) return;
+    if (!this.running) return;
+    if (this.inflight) {
+      this.wokenMeanwhile = true; // that answer may already be too old
+      return;
+    }
     this.timer.clear(this.handle);
     void this.poll();
   }
@@ -74,9 +82,14 @@ export class PollingEventSource implements IAdwEventSource {
             this.options.retryStepMs * this.failures,
             this.options.retryMaxMs,
           )
-        : this.options.isActive()
-          ? this.options.activeMs
-          : this.options.idleMs;
+        : this.wokenMeanwhile
+          ? 0
+          : this.options.isPushed?.()
+            ? (this.options.pushedMs ?? this.options.idleMs)
+            : this.options.isActive()
+              ? this.options.activeMs
+              : this.options.idleMs;
+    this.wokenMeanwhile = false;
     this.handle = this.timer.set(() => void this.poll(), wait);
   }
 
