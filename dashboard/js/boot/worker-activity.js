@@ -36,10 +36,16 @@ export {
 const URL = "/api/worker-activity";
 const FAST_MS = 5000;
 const SLOW_MS = 20000;
+const COVERED_MS = 60000; // while changes are pushed, the timer is only a fallback
 const TERMINAL_BOTTOM_TOLERANCE_PX = 8;
 const WATCHING_VIEWS = ["worker-activity", "poll-settings"];
 
-export function createWorkerActivity({ doc = document, win = window, http }) {
+export function createWorkerActivity({
+  doc = document,
+  win = window,
+  http,
+  live = null,
+}) {
   const body = doc.getElementById("worker-activity-body");
   const tab = doc.getElementById("btn-worker-activity");
   const legend = doc.getElementById("worker-legend");
@@ -204,7 +210,11 @@ export function createWorkerActivity({ doc = document, win = window, http }) {
       const hidden = doc.visibilityState === "hidden";
       this.timer = win.setTimeout(
         () => void this.poll(),
-        this.isActive() && !hidden ? FAST_MS : SLOW_MS,
+        live?.covers("worker")
+          ? COVERED_MS
+          : this.isActive() && !hidden
+            ? FAST_MS
+            : SLOW_MS,
       );
     },
     poll() {
@@ -320,6 +330,9 @@ export function createWorkerActivity({ doc = document, win = window, http }) {
     if (doc.visibilityState === "visible" && WKR.isActive()) void WKR.poll();
   });
 
+  live?.on("worker", () => {
+    if (doc.visibilityState !== "hidden") void WKR.poll();
+  });
   void WKR.poll();
   return WKR;
 }

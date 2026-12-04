@@ -18,9 +18,15 @@ const SLOW_MS = 20000;
 const ERROR_STEP_MS = 15000;
 const ERROR_MAX_MS = 60000;
 const MAX_LINES = 2000;
+const COVERED_MS = 60000; // while changes are pushed, the timer is only a fallback
 const BOTTOM_TOLERANCE_PX = 8;
 
-export function createTerminalFeed({ doc = document, win = window, http }) {
+export function createTerminalFeed({
+  doc = document,
+  win = window,
+  http,
+  live = null,
+}) {
   const view = doc.getElementById("terminal");
   const stream = doc.getElementById("terminal-stream");
   const status = doc.getElementById("terminal-status");
@@ -115,6 +121,7 @@ export function createTerminalFeed({ doc = document, win = window, http }) {
     if (state.consecutiveErrors > 0) {
       return Math.min(ERROR_STEP_MS * state.consecutiveErrors, ERROR_MAX_MS);
     }
+    if (isActive() && live?.covers("worker")) return COVERED_MS;
     const hidden = doc.visibilityState === "hidden";
     return isActive() && !hidden ? FAST_MS : SLOW_MS;
   }
@@ -181,6 +188,9 @@ export function createTerminalFeed({ doc = document, win = window, http }) {
     if (doc.visibilityState === "visible" && isActive()) void poll();
   });
 
+  live?.on("worker", () => {
+    if (isActive() && doc.visibilityState !== "hidden") void poll();
+  });
   void poll();
 
   return {

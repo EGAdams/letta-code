@@ -362,7 +362,12 @@ export function markdownHtml(source, { filename = "" } = {}) {
   return html;
 }
 
-export function createNotes({ doc, http, storage = globalThis.localStorage }) {
+export function createNotes({
+  doc,
+  http,
+  storage = globalThis.localStorage,
+  live = null,
+}) {
   const landing = doc.getElementById("notes-landing");
   const diagnostic = doc.getElementById("notes-diagnostic");
   const editor = doc.getElementById("notes-editor");
@@ -808,9 +813,18 @@ export function createNotes({ doc, http, storage = globalThis.localStorage }) {
     load();
   });
   load();
-  pollTimer = setInterval(() => {
+  const refresh = () => {
     pollSelected();
     pollLanding();
+  };
+  live?.on("notes", refresh);
+  // A hidden page skips its reads, so it catches up when it is shown again.
+  doc.addEventListener?.("visibilitychange", refresh);
+  let ticks = 0;
+  pollTimer = setInterval(() => {
+    ticks += 1;
+    // While changes are pushed, the timer is only a once-a-minute fallback.
+    if (!live?.covers("notes") || ticks % 20 === 0) refresh();
   }, 3000);
   return {
     load,
