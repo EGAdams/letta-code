@@ -102,12 +102,12 @@ class TestExecuteAgentReachesTheRealBridgeQueue:
         assert calls[0]['body']['operation'] == rr.BRIDGE_OPERATION
         assert calls[0]['body']['idempotency_key'] == 'integration:alert-1'
 
-    def test_a_second_dispatch_for_the_same_alert_key_never_calls_the_bridge_again(
+    def test_a_second_dispatch_for_the_same_alert_key_never_submits_again(
             self, live, bridge_env, monkeypatch):
         calls = []
 
         def fake_urlopen(request, timeout=None):
-            calls.append(1)
+            calls.append(request.get_method())
             return _FakeBridgeResponse({'task_id': TASK_ID, 'state': 'queued'})
 
         monkeypatch.setattr(rr.urllib.request, 'urlopen', fake_urlopen)
@@ -119,7 +119,7 @@ class TestExecuteAgentReachesTheRealBridgeQueue:
         assert first.json['ok'] is True and first.json['already_submitted'] is False
         assert second.json == {'ok': True, 'already_submitted': True, 'status': 'queued',
                                 'task_id': TASK_ID, 'model_id': 'claude-sonnet', 'run_id': None}
-        assert len(calls) == 1  # the real idempotency guard, not a client-side skip
+        assert calls == ['POST', 'GET']  # submitted once; the second click only reads how it ended
 
     def test_status_route_polls_the_real_bridge_for_the_dispatched_task(
             self, live, bridge_env, monkeypatch):

@@ -86,7 +86,11 @@ class RemediationDispatchService:
         with self._lock:
             state = self._load()
             existing = state.get(request.alert_key)
-            if isinstance(existing, dict) and existing.get('status') == 'submitted':
+            submitted = isinstance(existing, dict) and existing.get('status') == 'submitted'
+            attempt = existing.get('attempt', 1) if submitted else 1
+            if submitted and self._ended_without_success(existing):
+                attempt += 1  # e.g. it hit a model usage limit: the alert may be tried again
+            elif submitted:
                 return {'ok': True, 'already_submitted': True,
                         'status': existing.get('task_state') or existing.get('status'),
                         'task_id': existing.get('task_id'), 'model_id': existing.get('model_id'),
@@ -103,25 +107,37 @@ class RemediationDispatchService:
                 return {'ok': False, 'already_submitted': False, 'error': 'model_unavailable',
                         'detail': entry['detail']}
 
-            outcome = self._runner.run(request.alert_key, request.model_id, request.prompt)
+            # The Bridge returns the old task for a key it has seen, so a retry needs its own.
+            run_key = request.alert_key if attempt == 1 else f'{request.alert_key}:retry{attempt}'
+            outcome = self._runner.run(run_key, request.model_id, request.prompt)
             now = self._clock()
             if outcome.ok:
                 state[request.alert_key] = {
                     'status': 'submitted', 'task_state': outcome.status,
                     'task_id': outcome.task_id, 'model_id': request.model_id,
                     'submitted_at': now, 'title': request.title, 'agent': request.agent,
-                    'task_ref': request.task_id, 'run_id': outcome.run_id,
+                    'task_ref': request.task_id, 'run_id': outcome.run_id, 'attempt': attempt,
                 }
                 self._save(state)
                 return {'ok': True, 'already_submitted': False, 'status': outcome.status,
                         'task_id': outcome.task_id, 'model_id': request.model_id, 'run_id': outcome.run_id}
 
+            if attempt > 1:  # keep the finished attempt, so the next click gets a fresh key too
+                return {'ok': False, 'already_submitted': False, 'error': outcome.error,
+                        'detail': outcome.detail, 'status': outcome.status}
             state[request.alert_key] = {
                 'status': 'failed', 'error': outcome.error, 'model_id': request.model_id, 'submitted_at': now,
             }
             self._save(state)
             return {'ok': False, 'already_submitted': False, 'error': outcome.error,
                     'detail': outcome.detail, 'status': outcome.status}
+
+    def _ended_without_success(self, entry: dict[str, Any]) -> bool:
+        """True only when the runner says the task is over and did not succeed."""
+        if self._status_reader is None:
+            return False
+        live = self._status_reader.status(str(entry.get('task_id') or ''))
+        return live.ok and live.terminal and not live.succeeded
 
     def status(self, alert_key: str) -> dict[str, Any]:
         """The live state of the one task this dashboard submitted for ``alert_key``.

@@ -525,7 +525,13 @@ export class ReceptionistFailureAlert {
         ? `Already submitted — task ${response.task_id || "pending"} (${response.status || "submitted"}).`
         : `Submitted — task ${response.task_id || "pending"} (${response.status || "queued"}).`;
       // Stays disabled: one idempotent task per alert, not resubmitted.
-      this._watchRemediation(key, status, response.task_id, this._now());
+      this._watchRemediation(
+        key,
+        status,
+        response.task_id,
+        this._now(),
+        execute,
+      );
     } else {
       status.textContent = `Not executed: ${response?.detail || response?.error || "the agent could not be dispatched"}. Copy the prompt below instead.`;
       execute.disabled = false;
@@ -538,7 +544,7 @@ export class ReceptionistFailureAlert {
    * an indefinite poll. The Bridge token stays on the server; this only ever
    * names the alert key.
    */
-  _watchRemediation(key, status, taskId, startedAt) {
+  _watchRemediation(key, status, taskId, startedAt, execute) {
     if (!this._setTimeout) return;
     const elapsed = this._now() - startedAt;
     if (elapsed >= WATCH_LIMIT_MS) {
@@ -558,6 +564,7 @@ export class ReceptionistFailureAlert {
       }
       const since = minutes(this._now() - startedAt);
       if (live?.ok && live.terminal) {
+        execute.disabled = live.succeeded === true; // a task that died may be tried again
         status.textContent = live.succeeded
           ? `Completed — task ${taskId} succeeded after ${since}.${live.summary ? ` ${live.summary}` : ""}`
           : `Agent task ${taskId} ended ${live.state}${live.detail ? `: ${live.detail}` : ""}.`;
@@ -574,7 +581,7 @@ export class ReceptionistFailureAlert {
       } else {
         status.textContent = `Task ${taskId}: status unavailable (${live?.detail || live?.error || "no answer"}); retrying.`;
       }
-      this._watchRemediation(key, status, taskId, startedAt);
+      this._watchRemediation(key, status, taskId, startedAt, execute);
     }, delay);
   }
 }

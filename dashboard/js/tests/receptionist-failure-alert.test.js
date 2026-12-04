@@ -641,6 +641,8 @@ describe("ReceptionistFailureAlert — Execute agent", () => {
     expect(status.textContent).toContain("ended failed");
     expect(status.textContent).toContain("worker timed out");
     expect(status.textContent).not.toContain("Completed");
+    const execute = card.querySelector(".receptionist-failure-alert-execute");
+    expect(execute.disabled).toBe(false); // it may be tried again
   });
 
   test("an unreachable status endpoint is retried, and watching stops at the time limit", async () => {
