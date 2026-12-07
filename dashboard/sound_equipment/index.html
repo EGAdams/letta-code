@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound Equipment</title>
+<link rel="stylesheet" href="sound-equipment.css">
+</head>
+<body>
+<!-- Clone of rol_finances/readable_documents/sound_equipment_for_sale/
+     church_audio_equipment_inventory_with_photos.xlsx (two sheets).
+     Edit the workbook first, then mirror the change here. -->
+<div class="titlebar">church_audio_equipment_inventory_with_photos.xlsx</div>
+<div class="fbar">
+  <input id="namebox" readonly value="A2" aria-label="Cell address">
+  <span class="fx">fx</span>
+  <input id="formula" readonly aria-label="Cell contents">
+</div>
+
+<main>
+<div class="sheet active" id="sheet-inventory" data-rows="30">
+<table>
+  <colgroup><col style="width:40px"><col style="width:64px"><col style="width:215px"><col style="width:257px"><col style="width:103px"><col style="width:103px"><col style="width:224px"><col style="width:64px"><col style="width:64px"><col style="width:64px"><col style="width:64px"><col style="width:64px"></colgroup>
+  <thead><tr><th class="corner"></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th><th>H</th><th>I</th><th>J</th><th>K</th></tr></thead>
+  <tbody>
+    <!-- Freeze panes: rows 1-3 (pane ySplit="3", topLeftCell="A4") -->
+    <tr class="frz" style="--top:21px;height:53px"><th>1</th><td></td><td colspan="3" class="f-navy b white pt17 mid">CHURCH AUDIO EQUIPMENT | RESALE INVENTORY</td><td class="f-navy"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr class="frz" style="--top:74px"><th>2</th><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr class="frz frz-last" style="--top:94px;height:35px"><th>3</th><td></td><td class="f-teal b white pt10 mid">Item</td><td class="f-teal b white pt10 mid">Make / model</td><td class="f-teal b white pt10 mid ctr">Price</td><td class="f-teal b white pt10 mid ctr">Sold for</td><td class="f-blue b white pt10 mid ctr">Picture</td><td></td><td></td><td></td><td></td><td></td></tr>
+
+    <tr style="height:165px"><th>4</th><td></td><td class="wrap mid">Dual-channel compressor/gate</td><td class="wrap mid">dbx 266XS</td><td class="mid" data-v="75"></td><td class="mid" data-v=""></td><td class="pic-cell"><img class="pic" src="images/image1.jpg" alt="dbx 266XS compressor/gate"></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:165px"><th>5</th><td></td><td class="f-band wrap mid">Stereo power controller</td><td class="f-band wrap mid">DAK SPC-2000</td><td class="f-band mid" data-v="55"></td><td class="mid" data-v=""></td><td class="pic-cell"><img class="pic" src="images/image2.jpg" alt="DAK SPC-2000 power controller"></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:165px"><th>6</th><td></td><td class="wrap mid">Stereo power amplifier</td><td class="wrap mid">Biamp TC/60</td><td class="mid" data-v="115"></td><td class="mid" data-v=""></td><td class="pic-cell"><img class="pic" src="images/image3.jpg" alt="Biamp TC/60 amplifier"></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:165px"><th>7</th><td></td><td class="f-band wrap mid">Digital effects processor</td><td class="f-band wrap mid">Lexicon MX400</td><td class="f-band mid" data-v="225"></td><td class="mid" data-v=""></td><td class="pic-cell"><img class="pic" src="images/image4.jpg" alt="Lexicon MX400 effects processor"></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:165px"><th>8</th><td></td><td class="wrap mid">2 Passive PA speakers</td><td class="wrap mid">Peavey 115-TF Bleached Oak</td><td class="mid" data-v="220"></td><td class="mid" data-v=""></td><td class="pic-cell"><img class="pic" src="images/image5.jpg" alt="Peavey 115-TF speaker, front"></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <!-- The workbook anchors two pictures at F9: a side view of the Peavey
+         speaker underneath, covered completely by the EQ photo on top. -->
+    <tr style="height:165px"><th>9</th><td></td><td class="wrap mid">Dual 15-band graphic equalizer</td><td class="wrap mid">Peavey Q215F (FLS)</td><td class="mid" data-v="85"></td><td class="mid" data-v=""></td><td class="pic-cell"><img class="pic" src="images/image6.jpg" alt="Peavey 115-TF speaker, side"><img class="pic" src="images/image7.jpg" alt="Peavey Q215F equalizer"></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:165px"><th>10</th><td></td><td class="f-sold calibri wrap mid">24-channel analog mixing console</td><td class="f-sold calibri wrap mid">Soundcraft Spirit LX7 (24-channel)</td><td class="f-sold calibri mid" data-v="75"></td><td class="f-sold calibri mid" data-v="75"></td><td class="f-sold pic-cell"><img class="pic" src="images/image8.jpg" alt="Soundcraft Spirit LX7 mixing console"></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:36px"><th>11</th><td></td><td class="f-total b white mid">TOTAL</td><td class="f-total"></td><td class="f-total b white mid" data-f="=SUM(D4:D10)" data-sum="D4:D10"></td><td class="f-yellow mid" data-f="=SUM(E4:E10)" data-sum="E4:E10"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="sheet" id="sheet-notes" data-rows="30">
+<table>
+  <colgroup><col style="width:40px"><col style="width:194px"><col style="width:663px"><col style="width:64px"><col style="width:64px"><col style="width:64px"><col style="width:64px"><col style="width:64px"><col style="width:64px"></colgroup>
+  <thead><tr><th class="corner"></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th><th>H</th></tr></thead>
+  <tbody>
+    <tr style="height:51px"><th>1</th><td colspan="6" class="f-navy b white pt16">VALUATION NOTES &amp; SOURCES</td><td></td><td></td></tr>
+    <tr><th>2</th><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:33px"><th>3</th><td class="f-teal b white">Subject</td><td class="f-teal b white">Notes</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:57px"><th>4</th><td class="wrap">Item count</td><td class="wrap">dbx compressor/gate, DAK power controller, Biamp amplifier, Lexicon MX400, Peavey Q215F EQ, Soundcraft LX7 mixing console, and 2 Peavey 115-TF speakers = 8 individual pieces.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:57px"><th>5</th><td class="wrap">Peavey identification</td><td class="wrap">Peavey 115-TF Bleached Oak enclosures; label indicates 8 ohms, 300 W program, 75 lb each.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:57px"><th>6</th><td class="wrap">Peavey comparable</td><td class="wrap">Comparable pair of Peavey 115TF speakers advertised at $250 in working condition (asking price, not verified sale).</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:57px"><th>7</th><td class="wrap">Speakers' suggested price</td><td class="wrap">$110 per speaker, or $220 for the pair. Estimated range $180–$250 for both, pending working test.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:57px"><th>8</th><td class="wrap">Other model pricing</td><td class="wrap">Uses values and Craigslist asking prices previously discussed in this conversation; not freshly repriced in this workbook.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><th>9</th><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><th>10</th><td class="b c-navy">Source URL</td><td>https://www.sweetwater.com/used/listings/441651-used-peavey-115tf-speaker-cabinets-pair-15-passive-pa-speakers</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><th>11</th><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:57px"><th>12</th><td>Listing language</td><td class="wrap">Removed from a working church sound system. Condition as pictured. Not independently retested after removal. Sold as-is / buyer welcome to inspect before purchase.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:53px"><th>13</th><td class="f-slate b white mid">EQ identification</td><td class="wrap">Peavey Q215F dual-channel 15-band graphic equalizer with FLS Feedback Locating System; made in USA.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:53px"><th>14</th><td class="f-slate b white mid">EQ price basis</td><td class="wrap">Used asking prices: Music Go Round $39.99 (fully working); Reverb $112.50 plus shipping (fully functional). For local church-used, not independently retested: suggest $85 asking, $40–$110 indicative resale range.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:72px"><th>15</th><td class="f-slate b white mid">EQ comparable URLs</td><td class="wrap">https://musicgoround.com/locations/st-louis-mo/product/S000104583/Peavey-Q215F-Dual-15-Band-Equalizer ; https://reverb.com/item/91582834-peavey-q215f-dual-15-band-eq</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:53px"><th>16</th><td class="f-ice b c-slate">Mixer identification</td><td class="wrap">Soundcraft Spirit LX7 24-channel analog mixing console, as shown in photos (not LX7ii).</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:53px"><th>17</th><td class="f-ice b c-slate">Mixer condition</td><td class="wrap">User reports TWO BROKEN CONTROLS but cannot identify which. Working when used at church otherwise, not independently tested after removal. No full-function guarantee.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:53px"><th>18</th><td class="f-ice b c-slate">Mixer price basis</td><td class="wrap">Current examples: $299.99 listed from Norris AV as fully functional; $140 eBay example in fair condition with missing/damaged controls. Suggested $175 OBO, estimated $100–$175 given known faults and no tests. Listings are asking prices, not confirmed sold prices.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:53px"><th>19</th><td class="f-ice b c-slate">Mixer comparable 1</td><td class="wrap">https://www.norrisav.com/storenorrisav/index.php?product_id=24&amp;route=product/product</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr style="height:53px"><th>20</th><td class="f-ice b c-slate">Mixer comparable 2</td><td class="wrap">https://www.ebay.com/itm/126421655494</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+  </tbody>
+</table>
+</div>
+</main>
+
+<nav class="tabs" aria-label="Sheets">
+  <button type="button" class="active" data-sheet="sheet-inventory">Equipment Inventory</button>
+  <button type="button" data-sheet="sheet-notes">Valuation Notes</button>
+</nav>
+<script src="sound-equipment.js"></script>
+</body>
+</html>
