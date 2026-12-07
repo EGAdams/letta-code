@@ -1,0 +1,157 @@
+/* Sound Equipment tab: an HTML clone of
+   rol_finances/readable_documents/sound_equipment_for_sale/
+   church_audio_equipment_inventory_with_photos.xlsx.
+   Sizes are Excel's: column px = width * 7 + 5, row px = points * 4 / 3. */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  display: flex;
+  flex-direction: column;
+  font: 14.67px Carlito, Calibri, "Segoe UI", Arial, sans-serif;
+  color: #000;
+  background: #f3f3f3;
+}
+
+/* ---- Excel chrome: title strip, formula bar, sheet tabs ---- */
+.titlebar {
+  background: #217346;
+  color: #fff;
+  font: 13px "Segoe UI", Arial, sans-serif;
+  padding: 6px 12px;
+}
+.fbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: #fff;
+  border-bottom: 1px solid #d4d4d4;
+  font: 13px "Segoe UI", Arial, sans-serif;
+}
+.fbar input {
+  border: 1px solid #c6c6c6;
+  padding: 3px 6px;
+  font: inherit;
+  background: #fff;
+}
+#namebox { width: 90px; }
+#formula { flex: 1; min-width: 0; }
+.fx { color: #555; font-style: italic; font-family: "Times New Roman", serif; }
+
+main { flex: 1; min-height: 0; position: relative; background: #fff; }
+.sheet { display: none; position: absolute; inset: 0; overflow: auto; }
+.sheet.active { display: block; }
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 8px;
+  background: #f3f3f3;
+  border-top: 1px solid #c6c6c6;
+  font: 13px "Segoe UI", Arial, sans-serif;
+}
+.tabs button {
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
+  font: inherit;
+  color: #444;
+  cursor: pointer;
+}
+.tabs button.active {
+  background: #fff;
+  color: #217346;
+  font-weight: 600;
+  border-bottom: 3px solid #217346;
+}
+
+/* ---- The grid ---- */
+table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+}
+td, th { height: 20px; padding: 0 3px; overflow: visible; white-space: nowrap; }
+td {
+  position: relative;
+  vertical-align: bottom;
+  border-right: 1px solid #e1e1e1;
+  border-bottom: 1px solid #e1e1e1;
+  cursor: cell;
+}
+td.sel { outline: 2px solid #217346; outline-offset: -2px; z-index: 2; }
+
+/* Column letters and row numbers stay put, as in Excel. */
+thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #f3f3f3;
+  color: #444;
+  font: 12px "Segoe UI", Arial, sans-serif;
+  font-weight: normal;
+  border-right: 1px solid #d4d4d4;
+  border-bottom: 1px solid #bdbdbd;
+}
+tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: #f3f3f3;
+  color: #444;
+  font: 12px "Segoe UI", Arial, sans-serif;
+  text-align: center;
+  border-right: 1px solid #bdbdbd;
+  border-bottom: 1px solid #d4d4d4;
+}
+thead th.corner { left: 0; z-index: 6; }
+
+/* Freeze panes: rows marked .frz stick below the column letters at their
+   own --top offset; .frz-last draws Excel's freeze line under them. */
+tr.frz > td, tr.frz > th { position: sticky; top: var(--top); z-index: 3; }
+tr.frz > td { background-color: #fff; }
+tr.frz > th { z-index: 5; }
+tr.frz-last > td, tr.frz-last > th { box-shadow: inset 0 -1px 0 #7f7f7f; }
+
+/* ---- Cell formats copied from styles.xml ---- */
+.wrap { white-space: normal; }
+.mid { vertical-align: middle; }
+.ctr { text-align: center; }
+.b { font-weight: bold; }
+.white { color: #fff; }
+.pt10 { font-size: 13.33px; }
+.pt16 { font-size: 21.33px; }
+.pt17 { font-size: 22.67px; }
+.calibri { font-family: Calibri, Carlito, sans-serif; }
+td.f-navy { background: #142c44; border-color: transparent; }
+td.f-teal { background: #167d87; border-color: transparent; }
+td.f-blue { background: #17365d; border-color: transparent; }
+td.f-total { background: #15324d; border-color: transparent; }
+td.f-slate { background: #16324f; border-color: transparent; }
+td.f-band { background: #f5f8fa; }
+td.f-ice { background: #eaf1f8; }
+td.f-sold { background: #f2aa84; }
+td.f-yellow { background: #ffff00; }
+tr.frz > td.f-navy { background: #142c44; }
+tr.frz > td.f-teal { background: #167d87; }
+tr.frz > td.f-blue { background: #17365d; }
+.c-navy { color: #142c44; }
+.c-slate { color: #16324f; }
+
+/* Accounting format _($* #,##0.00_): "$" hugs the left edge, the amount the
+   right, whatever the cell's horizontal alignment says. */
+.acct { display: flex; justify-content: space-between; padding: 0 6px; }
+
+/* Pictures are anchored at a cell's top-left corner and float over the grid
+   at their own size (2305050 x 1390650 EMU = 242 x 146 px). */
+td.pic-cell { vertical-align: top; z-index: 1; }
+img.pic {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 242px;
+  height: 146px;
+  pointer-events: none;
+}
