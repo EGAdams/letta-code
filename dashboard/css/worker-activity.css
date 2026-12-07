@@ -90,3 +90,8 @@
   .worker-activity-row-meta { font-size: .72rem; gap: 5px; }
   .worker-activity-row-svg { max-height: 56px; }
 }
+
+/* Supervised requests: collapsed to one summary line; when opened, the table
+   scrolls inside its own box instead of pushing the page down. */
+[data-worker-part="requests"] details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.worker-requests-scroll { max-height: 60vh; overflow: auto; border: 1px solid #ccc; border-radius: 6px; }
