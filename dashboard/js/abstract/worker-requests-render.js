@@ -66,7 +66,31 @@ function row(r) {
   return `<tr data-request-id="${esc(r.request_id)}"><td><strong>${esc(r.title)}</strong><br><span class="am-dim">${esc(r.request_id)} · ${esc(r.client || "")}</span>${blocked}</td><td>${esc(r.phase || "")}<br><span class="${requestTimerClass(timer)}">${esc(TIMER_LABELS[timer] || timer)}</span></td><td>${esc(r.since_progress || "")}${escalations ? `<br>${escalations} escalation event(s)` : ""}${r.recovery_attempts ? `<br>${esc(String(r.recovery_attempts))} recovery attempt(s)` : ""}</td><td>${esc(r.responsible || "")}</td><td>${deliverables(r.deliverables)}${pending ? `<br><span class="am-dim">${pending}</span>` : ""}</td><td>${children || '<span class="am-dim">none</span>'}</td></tr>`;
 }
 
-export function renderWorkerRequests(payload) {
+// The open-requests table can run to thousands of pixels, so it is collapsed
+// behind a one-line summary that still names anything escalated, stalled or
+// blocked. `openDetails` lists the data-requests-details keys the person had
+// expanded, so a redraw does not snap them shut.
+function summaryLine(open) {
+  const count = (pred) => open.filter(pred).length;
+  const escalated = count((r) => r.timer === "escalated");
+  const stalled = count((r) =>
+    ["warning", "no_progress", "not_assigned"].includes(r.timer),
+  );
+  const blocked = count((r) => r.blocked_on);
+  const flags = [
+    escalated ? `<span class="am-bad">${escalated} escalated</span>` : "",
+    stalled ? `<span class="am-warn">${stalled} stalled</span>` : "",
+    blocked ? `<span class="am-warn">${blocked} blocked</span>` : "",
+  ].filter(Boolean);
+  return `${open.length} open request${open.length === 1 ? "" : "s"}${flags.length ? ` — ${flags.join(", ")}` : ""}`;
+}
+
+function details(key, summary, inner, openKeys) {
+  return `<details data-requests-details="${key}"${openKeys.has(key) ? " open" : ""}><summary>${summary}</summary>${inner}</details>`;
+}
+
+export function renderWorkerRequests(payload, { openDetails } = {}) {
+  const openKeys = new Set(openDetails || []);
   const state = payload?.requests;
   const head = `<h3>Supervised requests (Star Trek Bridge gateway)</h3>`;
   if (!state?.available) {
@@ -81,15 +105,25 @@ export function renderWorkerRequests(payload) {
   const t = state.thresholds || {};
   const rules = `<p class="am-dim">Timers: assign ${esc(String(t.accept_seconds ?? "?"))} s · no progress ${esc(String(t.progress_seconds ?? "?"))} s · visible warning ${esc(String(t.warn_seconds ?? "?"))} s · escalate ${esc(String(t.escalate_seconds ?? "?"))} s. Status checks and heartbeats are not progress. A print counts only at spooler completion, and that is not proof paper came out.</p>`;
   const table = open.length
-    ? `<table><thead><tr><th>Request</th><th>Phase</th><th>Since progress</th><th>Responsible</th><th>Deliverables / pending</th><th>Child tasks</th></tr></thead><tbody>${open.map(row).join("")}</tbody></table>`
+    ? details(
+        "open",
+        summaryLine(open),
+        `<div class="worker-requests-scroll"><table><thead><tr><th>Request</th><th>Phase</th><th>Since progress</th><th>Responsible</th><th>Deliverables / pending</th><th>Child tasks</th></tr></thead><tbody>${open.map(row).join("")}</tbody></table></div>`,
+        openKeys,
+      )
     : `<p>No open requests on the gateway.</p>`;
   const recent = closed.length
-    ? `<details><summary>Closed in the last day (${closed.length})</summary><ul>${closed
-        .map(
-          (r) =>
-            `<li>${esc(r.title)} — <strong>${esc(r.state)}</strong>${r.outcome ? `: ${esc(r.outcome)}` : ""}</li>`,
-        )
-        .join("")}</ul></details>`
+    ? details(
+        "closed",
+        `Closed in the last day (${closed.length})`,
+        `<ul>${closed
+          .map(
+            (r) =>
+              `<li>${esc(r.title)} — <strong>${esc(r.state)}</strong>${r.outcome ? `: ${esc(r.outcome)}` : ""}</li>`,
+          )
+          .join("")}</ul>`,
+        openKeys,
+      )
     : "";
   return `<section aria-label="Supervised requests">${head}${watchLine(state)}${table}${recent}${rules}</section>`;
 }

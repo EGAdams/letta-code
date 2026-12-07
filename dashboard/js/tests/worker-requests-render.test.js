@@ -79,3 +79,36 @@ test("a late gateway watch is flagged", () => {
   expect(html).toContain("later than expected");
   expect(html).toContain("No open requests on the gateway.");
 });
+
+test("the open-requests table is collapsed behind a summary that still names trouble", () => {
+  const requests = {
+    available: true,
+    watch: { checked_seconds_ago: 5 },
+    open: [
+      {
+        request_id: "rq_a",
+        title: "A",
+        timer: "escalated",
+        blocked_on: "drafts",
+      },
+      { request_id: "rq_b", title: "B", timer: "warning" },
+      { request_id: "rq_c", title: "C", timer: "ok" },
+    ],
+    recently_closed: [{ title: "Scan", state: "completed" }],
+  };
+  const collapsed = renderWorkerRequests({ requests });
+  expect(collapsed).toContain('<details data-requests-details="open">');
+  expect(collapsed).not.toContain('data-requests-details="open" open');
+  expect(collapsed).toContain(
+    '3 open requests — <span class="am-bad">1 escalated</span>, <span class="am-warn">1 stalled</span>, <span class="am-warn">1 blocked</span>',
+  );
+  expect(collapsed).toContain('data-request-id="rq_c"'); // rows are present, just folded
+
+  // A redraw keeps what the person expanded.
+  const kept = renderWorkerRequests(
+    { requests },
+    { openDetails: ["open", "closed"] },
+  );
+  expect(kept).toContain('data-requests-details="open" open');
+  expect(kept).toContain('data-requests-details="closed" open');
+});

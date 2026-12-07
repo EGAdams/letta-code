@@ -27,6 +27,21 @@ describe("Worker Activity rendering", () => {
     expect(workerTabClass({ tasks_available: false })).toBe("server-concern");
   });
 
+  test("the workflow diagrams come right after worker health, above the long tables", () => {
+    // A long supervised-requests table once pushed the diagrams ~10,000 px
+    // down the page, so the tab looked as if it drew no diagrams at all.
+    const html = renderWorkerActivity({
+      tasks_available: true,
+      tasks: [],
+      worker,
+    });
+    const at = (part) => html.indexOf(`data-worker-part="${part}"`);
+    expect(at("health")).toBeLessThan(at("workflow"));
+    expect(at("workflow")).toBeLessThan(at("terminal"));
+    for (const later of ["provider", "escalation", "requests", "tasks"])
+      expect(at("terminal")).toBeLessThan(at(later));
+  });
+
   test("a failed request still draws the SVG with the reason", () => {
     const html = renderWorkerActivity({
       ok: false,

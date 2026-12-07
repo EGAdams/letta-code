@@ -194,7 +194,13 @@ export function createWorkerActivity({
       const requestsSignature = JSON.stringify(p?.requests);
       const requests = this.part("requests");
       if (requests && this.drawn.requests !== requestsSignature) {
-        requests.innerHTML = renderWorkerRequests(p);
+        // Keep whatever the person expanded open across the redraw.
+        const openDetails = [
+          ...(requests.querySelectorAll?.(
+            "details[open][data-requests-details]",
+          ) || []),
+        ].map((el) => el.dataset.requestsDetails);
+        requests.innerHTML = renderWorkerRequests(p, { openDetails });
         this.drawn.requests = requestsSignature;
       }
       const updated = this.part("updated");
