@@ -320,6 +320,7 @@
           aria-label="Owner or agent">
         <button type="submit" class="am-btn">Add Task</button>
       </form>
+      <button type="button" class="am-btn" id="plan-for-today-sort">Sort</button>
       <span id="plan-for-today-status" role="status" aria-live="polite"></span>
       <div id="plan-for-today-body" class="plan-for-today-body"></div>
     </section>
@@ -400,6 +401,15 @@
 
     <section id="working-on" class="view">
       <h2>What We're Working On</h2>
+      <section aria-labelledby="working-on-verified">
+        <h3 id="working-on-verified">Verified work, December 1–2, 2026</h3>
+        <ul>
+          <li><strong>Sheila and the ADW Supervisor.</strong> Corrected the blocked Post Office acceptance record using its original receipts. Three independent assignments ran through dispatch, execution, Post Office reply, and supervisor closure. ADWs <code>90ae1933</code>, <code>3ef3d495</code>, and <code>20ee2a4b</code>. Full report in Notes.</li>
+          <li><strong>Sheila’s SSH access to Dad’s computer.</strong> Verified noninteractive access after a BATI worker restart, tested file edits and transfers in both directions, and matched the SHA-256 checksum of the transferred image archive. The source copy was retained. ADWs <code>b30a6a66</code>, <code>4d3a56b9</code>, and <code>603167f2</code>.</li>
+          <li><strong>R46 terminal.</strong> Star Trek Bridge agent <code>r46-terminal</code> returned live command output, interrupted a running command, and reconnected to the same <code>chatgpt-r46</code> session after worker restarts. Windows Terminal foregrounding and Object Debugger activity were verified. ADWs <code>05a1d492</code>, <code>60f7e775</code>, <code>2c0d66f1</code>, and <code>858df4f7</code>.</li>
+          <li><strong>Scala and Cashy diagnostics.</strong> Found the solicitation files on SQMC at <code>/mnt/c/Users/NewUser/scanned_documents/documents_511/solicitation</code>. Scala’s window scanner returned a device I/O error. Cashy’s Chase adapter passed 34 offline tests, with one separate historical failure still unverified.</li>
+        </ul>
+      </section>
       <p class="srv-note">Unfinished Bridge requests. Expand one to see what is waiting, who owns the next step and the latest progress. Use Refresh to check for updates.</p>
       <p><button type="button" data-working-on="refresh">Refresh</button></p>
       <div id="working-on-body"><p class="am-dim">Checking&hellip;</p></div>

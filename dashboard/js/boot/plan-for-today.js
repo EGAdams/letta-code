@@ -11,12 +11,15 @@
 
 import {
   formattedDate,
+  isExplicitBlocker,
   PRIORITIES,
   parsePlan,
   SECTIONS,
   STEM,
   seedTasks,
   serializePlan,
+  sortUncheckedTasks,
+  taskId,
   timestamp,
   todayDateStr,
 } from "../abstract/plan-for-today-format.js";
@@ -50,6 +53,7 @@ export function createPlanForToday({
   const titleInput = doc.getElementById("plan-for-today-add-title");
   const prioritySelect = doc.getElementById("plan-for-today-add-priority");
   const ownerInput = doc.getElementById("plan-for-today-add-owner");
+  const sortButton = doc.getElementById("plan-for-today-sort");
 
   let dateStr = todayDateStr();
   let filename = "";
@@ -58,6 +62,7 @@ export function createPlanForToday({
   let writeInFlight = false;
   let pollTimer = null;
   let requestInFlight = false;
+  let sortUnchecked = false;
 
   const reason = (error) => error?.message || "the dashboard did not answer";
   const setStatus = (message) => {
@@ -104,9 +109,16 @@ export function createPlanForToday({
     );
   };
 
-  const renderTaskRow = (task) => {
+  const renderTaskRow = (task, index, depth = 0) => {
     const row = doc.createElement("div");
-    row.className = "plan-for-today-row";
+    const id = taskId(task, index);
+    const active = task.executionState === "active";
+    const blocker = isExplicitBlocker(task);
+    row.className = `plan-for-today-row${active ? " notes-deed-review-active-line" : ""}${blocker ? " plan-for-today-blocker" : ""}${task.status === "completed" ? " plan-for-today-completed" : ""}`;
+    row.dataset.taskId = id;
+    row.style.paddingInlineStart = `${depth * 24 + 8}px`;
+    if (active) row.setAttribute("aria-current", "true");
+    if (blocker) row.setAttribute("aria-label", `Blocked task: ${task.title}`);
 
     const checkbox = doc.createElement("input");
     checkbox.type = "checkbox";
@@ -167,6 +179,20 @@ export function createPlanForToday({
     updated.textContent = task.updatedAt ? `Updated ${task.updatedAt}` : "";
 
     row.append(checkbox, title, prioritySelect, owner, statusSelect, updated);
+    const children = task.children || [];
+    if (children.length) {
+      const details = doc.createElement("details");
+      details.className = "plan-for-today-children";
+      const summary = doc.createElement("summary");
+      summary.textContent = `${children.length} subtask${children.length === 1 ? "" : "s"}`;
+      details.appendChild(summary);
+      const displayedChildren = sortUnchecked
+        ? sortUncheckedTasks(children)
+        : children;
+      for (const [childIndex, child] of displayedChildren.entries())
+        details.appendChild(renderTaskRow(child, childIndex, depth + 1));
+      row.appendChild(details);
+    }
     return row;
   };
 
@@ -177,21 +203,38 @@ export function createPlanForToday({
     for (const child of [...body.children]) child.remove();
     for (const section of SECTIONS) {
       const group = tasks.filter((task) => task.status === section.key);
+      const displayedGroup =
+        sortUnchecked && section.key !== "completed"
+          ? sortUncheckedTasks(group)
+          : group;
       const wrap = doc.createElement("div");
       wrap.className = "plan-for-today-section";
       const heading = doc.createElement("h3");
-      heading.textContent = `${section.heading} (${group.length})`;
+      heading.textContent = `${section.heading} (${displayedGroup.length})`;
       wrap.appendChild(heading);
-      if (!group.length) {
+      if (!displayedGroup.length) {
         const empty = doc.createElement("p");
         empty.className = "am-dim";
         empty.textContent = "Nothing here.";
         wrap.appendChild(empty);
       }
-      for (const task of group) wrap.appendChild(renderTaskRow(task));
+      for (const [index, task] of displayedGroup.entries())
+        wrap.appendChild(renderTaskRow(task, index));
       body.appendChild(wrap);
     }
   };
+
+  sortButton?.addEventListener("click", () => {
+    const activeId = [...(body?.querySelectorAll("[data-task-id]") || [])].find(
+      (row) => row.getAttribute("aria-current") === "true",
+    )?.dataset.taskId;
+    sortUnchecked = true;
+    render();
+    if (activeId)
+      [...(body?.querySelectorAll("[data-task-id]") || [])]
+        .find((row) => row.dataset.taskId === activeId)
+        ?.scrollIntoView?.({ block: "nearest" });
+  });
 
   const changeStatus = (task, status) => {
     if (task.status === status) return;
@@ -209,6 +252,7 @@ export function createPlanForToday({
       return;
     }
     tasks.push({
+      id: `plan-${dateStr}-${Date.now()}`,
       title,
       status: "todo",
       priority: prioritySelect?.value || "Medium",

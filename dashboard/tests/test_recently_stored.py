@@ -30,6 +30,9 @@ def test_page_is_laid_out_like_the_statement_report(tmp_path):
     assert '<td>Check # 11247</td><td>-$1,401.49</td><td>2026-11-10</td>' in html
     assert 'class="cat-uncategorized"' in html and 'onclick="openCategoryPicker(this)"' in html
     assert 'th,td { border-bottom:1px solid var(--line)' in html
+    assert '--bg:#f6f8fb' in html and '--card:#fff' in html
+    assert 'new-import-batch' in html
+    assert 'recent-transaction-review.js' not in html
 
 
 def test_a_warned_row_gets_the_yellow_note_and_its_text(tmp_path):
@@ -42,3 +45,16 @@ def test_a_warned_row_gets_the_yellow_note_and_its_text(tmp_path):
             '<span class="warning-note"') in html
     assert '<span class="warning-text">Same day &lt;and&gt; amount as 3510</span>' in html
     assert '<td>DTE 0544</td><td>-$106.94</td><td>2026-11-27</td></tr>' in html
+
+
+def test_only_latest_import_batch_is_marked_new(tmp_path):
+    _ledger(tmp_path, [
+        {'id': 1, 'import_batch_id': 'old'},
+        {'id': 2, 'import_batch_id': 'old'},
+        {'id': 3, 'import_batch_id': 'next'},
+    ])
+    rows = [{'id': i, 'date': '2026-11-27', 'amount': '1', 'description': str(i)}
+            for i in (1, 2, 3)]
+    html = recently_stored.build_recently_stored_html(str(tmp_path), lambda ids: rows)
+    assert html.count('class="cat-uncategorized new-import-batch"') == 1
+    assert 'data-expense-id="3"' in html

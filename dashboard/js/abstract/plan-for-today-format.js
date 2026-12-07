@@ -11,9 +11,18 @@ export const SECTIONS = [
   { key: "blocked", heading: "Blocked" },
 ];
 export const PRIORITIES = ["Low", "Medium", "High"];
+const PRIORITY_RANK = new Map([
+  ["High", 0],
+  ["Medium", 1],
+  ["Low", 2],
+]);
 const HEADING_TO_KEY = new Map(
   SECTIONS.map((section) => [section.heading.toLowerCase(), section.key]),
 );
+
+export function isExplicitBlocker(task) {
+  return task?.status === "blocked" || task?.blocked === true;
+}
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -71,11 +80,12 @@ export function seedTasks(dateStr) {
 // a title that itself contains parentheses (e.g. a task ID) round-trip intact,
 // since only a tail matching this exact shape is treated as metadata.
 const TASK_LINE_RE =
-  /^- \[([ xX])\]\s+(.*?)\s*(?:\(priority:\s*([^,]+),\s*owner:\s*([^,]*),\s*updated:\s*([^)]+)\))?$/;
+  /^(\s*)- \[([ xX])\]\s+(.*?)\s*(?:\(priority:\s*([^,]+),\s*owner:\s*([^,]*),\s*updated:\s*([^,)]*)(?:,\s*id:\s*([^,)]+))?\))?$/;
 
 export function parsePlan(text) {
   const tasks = [];
   let section = "todo";
+  const parents = [];
   for (const rawLine of String(text || "").split(/\r?\n/)) {
     const line = rawLine.trim();
     const heading = line.match(/^##\s+(.*)$/);
@@ -83,19 +93,31 @@ export function parsePlan(text) {
       section = HEADING_TO_KEY.get(heading[1].trim().toLowerCase()) || section;
       continue;
     }
-    const match = line.match(TASK_LINE_RE);
+    const match = rawLine.match(TASK_LINE_RE);
     if (!match) continue;
-    const statusKey = SECTIONS.some((item) => item.key === section)
-      ? section
-      : "todo";
-    const priority = (match[3] || "Medium").trim();
-    tasks.push({
-      title: match[2],
+    const statusKey =
+      match[2].toLowerCase() === "x"
+        ? "completed"
+        : SECTIONS.some((item) => item.key === section)
+          ? section
+          : "todo";
+    const priority = (match[4] || "Medium").trim();
+    const task = {
+      title: match[3],
       status: statusKey,
       priority: PRIORITIES.includes(priority) ? priority : "Medium",
-      owner: (match[4] ?? "EG").trim(),
-      updatedAt: (match[5] || "").trim(),
-    });
+      owner: (match[5] ?? "EG").trim(),
+      updatedAt: (match[6] || "").trim(),
+    };
+    if (match[7]?.trim()) task.id = match[7].trim();
+    const depth = Math.floor(match[1].replace(/\t/g, "  ").length / 2);
+    while (parents.length > depth) parents.pop();
+    if (parents.length) {
+      const parent = parents[parents.length - 1];
+      if (!parent.children) parent.children = [];
+      parent.children.push(task);
+    } else tasks.push(task);
+    parents.push(task);
   }
   return tasks;
 }
@@ -104,15 +126,44 @@ export function serializePlan(dateStr, tasks) {
   const lines = [`# Plan for Today — ${formattedDate(dateStr)}`, ""];
   for (const section of SECTIONS) {
     lines.push(`## ${section.heading}`, "");
-    for (const t of tasks.filter((task) => task.status === section.key)) {
+    const writeTask = (t, depth = 0) => {
       const priority = PRIORITIES.includes(t.priority) ? t.priority : "Medium";
       const owner = String(t.owner || "EG").trim() || "EG";
       const mark = t.status === "completed" ? "x" : " ";
+      const id = t.id ? `, id: ${t.id}` : "";
       lines.push(
-        `- [${mark}] ${t.title} (priority: ${priority}, owner: ${owner}, updated: ${t.updatedAt || ""})`,
+        `${"  ".repeat(depth)}- [${mark}] ${t.title} (priority: ${priority}, owner: ${owner}, updated: ${t.updatedAt || ""}${id})`,
       );
-    }
+      for (const child of t.children || []) writeTask(child, depth + 1);
+    };
+    for (const t of tasks.filter((task) => task.status === section.key))
+      writeTask(t);
     lines.push("");
   }
   return `${lines.join("\n").trimEnd()}\n`;
+}
+
+// Return a display-only ordering. The input is never changed, and the index
+// tie-breaker keeps both equal priorities and unprioritized tasks stable.
+export function sortUncheckedTasks(tasks) {
+  return tasks
+    .map((task, index) => ({ task, index }))
+    .sort((a, b) => {
+      const aBlocked = isExplicitBlocker(a.task) ? 0 : 1;
+      const bBlocked = isExplicitBlocker(b.task) ? 0 : 1;
+      const aRank = PRIORITY_RANK.get(a.task.priority) ?? PRIORITIES.length;
+      const bRank = PRIORITY_RANK.get(b.task.priority) ?? PRIORITIES.length;
+      return aBlocked - bBlocked || aRank - bRank || a.index - b.index;
+    })
+    .map(({ task }) => task);
+}
+
+export function taskId(task, index = 0) {
+  return String(
+    task?.id || task?.task_id || `plan-task-${task?.title || index}`,
+  );
+}
+
+export function flattenTasks(tasks) {
+  return tasks.flatMap((task) => [task, ...flattenTasks(task.children || [])]);
 }
