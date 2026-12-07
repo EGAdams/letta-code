@@ -16,7 +16,19 @@ export function createWorkingOn({ doc = document, http }) {
     payload: null,
     inflight: null,
     render() {
-      if (body) body.innerHTML = renderWorkingRequests(this.payload);
+      if (!body) return;
+      const expanded = new Set(
+        [...body.querySelectorAll("details[id][open]")].map(
+          (element) => element.id,
+        ),
+      );
+      body.innerHTML = renderWorkingRequests(this.payload);
+      for (const id of expanded) {
+        const element = [...body.querySelectorAll("details[id]")].find(
+          (candidate) => candidate.id === id,
+        );
+        if (element) element.open = true;
+      }
     },
     refresh() {
       if (this.inflight) return this.inflight;

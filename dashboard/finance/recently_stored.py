@@ -47,6 +47,8 @@ REPORT_CSS = """
     .number { text-align:right; white-space:nowrap; }
     .center { text-align:center; white-space:nowrap; }
     .muted { color:var(--muted); }
+    /* Only the newest import batch gets this marker; category colors remain unchanged elsewhere. */
+    #verified-transactions tbody tr.new-import-batch td { background:#6b7280 !important; color:#fff !important; }
     @media print { body { background:#fff; } .page { padding:0; } .card { box-shadow:none; } }
     @media (max-width:820px) { .card { padding:18px; }
       table { display:block; overflow-x:auto; white-space:nowrap; } }
@@ -99,7 +101,7 @@ def warnings_by_id(directory: str) -> dict[int, str]:
     return {int(e['id']): str(e['warning']) for e in read_ledger(directory) if e.get('warning')}
 
 
-def row_html(row: dict, warning: str = '') -> str:
+def row_html(row: dict, warning: str = '', new_import_batch: bool = False) -> str:
     """One Verified Transactions row, in the report's markup; a warning adds the yellow note to its last cell."""
     signed = signed_amount(row.get('amount') or '')
     category = row.get('reporting_category') or 'Uncategorized'
@@ -108,7 +110,8 @@ def row_html(row: dict, warning: str = '') -> str:
         f'data-parent-expense-id="" data-vendor-key="{_esc(row.get("vendor_key") or row.get("id_light"))}" '
         f'data-description="{_esc(row.get("description"))}" data-signed-amount="{_esc(signed)}" '
         f'data-date="{_esc(row.get("date"))}" title="Click row to open category picker" '
-        f'onclick="openCategoryPicker(this)" class="{_esc(row.get("cat_class") or "cat-uncategorized")}" '
+        f'onclick="openCategoryPicker(this)" class="{_esc(row.get("cat_class") or "cat-uncategorized")}'
+        f'{" new-import-batch" if new_import_batch else ""}" '
         f'data-category-id="{_esc(row.get("category_id") or "")}" data-category-name="{_esc(category)}" '
         f'data-reporting-category="{_esc(category)}">'
         f'<td>{_esc(row.get("description"))}</td><td>{_esc(signed)}</td>'
@@ -118,10 +121,13 @@ def row_html(row: dict, warning: str = '') -> str:
            if warning else f'<td>{_esc(row.get("date"))}</td></tr>'))
 
 
-def report_html(rows: list[dict], warnings: dict[int, str] | None = None) -> str:
+def report_html(rows: list[dict], warnings: dict[int, str] | None = None,
+                new_import_ids: set[int] | None = None) -> str:
     """The whole page: one report card holding the Verified Transactions table."""
     warnings = warnings or {}
-    body = ''.join(row_html(r, warnings.get(int(r.get('id') or 0), '')) for r in rows) or (
+    new_import_ids = new_import_ids or set()
+    body = ''.join(row_html(r, warnings.get(int(r.get('id') or 0), ''),
+                            int(r.get('id') or 0) in new_import_ids) for r in rows) or (
         '<tr><td colspan="3" class="muted">No transaction has been stored by a Recent Transactions run yet.</td></tr>')
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
@@ -137,6 +143,12 @@ def report_html(rows: list[dict], warnings: dict[int, str] | None = None) -> str
 def build_recently_stored_html(directory: str, fetch_rows: Callable[[list[int]], list[dict]],
                                finish: Callable[[str], str] = lambda page: page) -> str:
     """The page for every recorded id; `finish` adds the verified markers and the category picker."""
-    ids = [int(e['id']) for e in read_ledger(directory)]
+    entries = read_ledger(directory)
+    ids = [int(e['id']) for e in entries]
+    batch_ids = [str(e.get('import_batch_id') or e.get('batch_id') or '').strip()
+                 for e in entries]
+    latest_batch = next((batch for batch in reversed(batch_ids) if batch), '')
+    new_import_ids = {int(e['id']) for e, batch in zip(entries, batch_ids)
+                      if latest_batch and batch == latest_batch}
     rows = fetch_rows(ids) if ids else []
-    return finish(report_html(rows, warnings_by_id(directory)))
+    return finish(report_html(rows, warnings_by_id(directory), new_import_ids))
