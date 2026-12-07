@@ -42,6 +42,7 @@ import { createStatusHome } from "./boot/status-home.js";
 import { createViewNavigator } from "./boot/view-navigator.js";
 import { createWorkerActivity } from "./boot/worker-activity.js";
 import { createWorkingOn } from "./boot/working-on.js";
+import { mountWorkingOnBoard } from "./boot/working-on-board.js";
 import { createWslInterop } from "./boot/wsl-interop.js";
 import { BrowserSpeechRecognitionListener } from "./implementation/browser-speech-recognition-listener.js";
 import { dashboardLive } from "./implementation/dashboard-live.js";
@@ -180,6 +181,7 @@ const PCM = createPcMonitor({ doc, http, nav, viewNav });
 const WI = createWslInterop({ doc, http, viewNav });
 const WKR = createWorkerActivity({ doc, win, http, live });
 const WOK = createWorkingOn({ doc, http });
+mountWorkingOnBoard({ doc, wok: WOK });
 createDashboardVersion({ doc });
 const ABP = createAgentBridgePoll({
   doc,
