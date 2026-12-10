@@ -39,6 +39,7 @@ import { createServiceManagement } from "./boot/service-management.js";
 import { createSshManager } from "./boot/ssh-manager.js";
 import { createStartupChecks } from "./boot/startup-checks.js";
 import { createStatusHome } from "./boot/status-home.js";
+import { mountSupervisorHealth } from "./boot/supervisor-health.js";
 import { createViewNavigator } from "./boot/view-navigator.js";
 import { createWorkerActivity } from "./boot/worker-activity.js";
 import { createWorkingOn } from "./boot/working-on.js";
@@ -182,6 +183,7 @@ const WI = createWslInterop({ doc, http, viewNav });
 const WKR = createWorkerActivity({ doc, win, http, live });
 const WOK = createWorkingOn({ doc, http });
 mountWorkingOnBoard({ doc, wok: WOK });
+mountSupervisorHealth({ doc, http, wok: WOK });
 createDashboardVersion({ doc });
 const ABP = createAgentBridgePoll({
   doc,

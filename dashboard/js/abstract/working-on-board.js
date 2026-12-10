@@ -9,10 +9,10 @@
 // (the test checks there are no duplicates).
 
 export const WORKING_ON_BOARD = {
-  reviewed_at: "2026-12-08",
+  reviewed_at: "2026-12-10",
   reviewed_by:
-    "Interim priority review (EG request; supplied partial gateway snapshot)",
-  ledger_open_at_review: 50,
+    "Claude Code on Rosemary46 (supervisor reliability repair; keeps the 2026-12-08 interim review)",
+  ledger_open_at_review: 61,
   groups: [
     {
       key: "broken",
@@ -20,6 +20,15 @@ export const WORKING_ON_BOARD = {
       title: "1. Still broken: fix these first",
       note: "Each of these makes other work unsafe or impossible. Work is live on a machine but in no commit, or the release gate is red.",
       items: [
+        {
+          title:
+            "Supervisor reliability repair (2026-12-10): deploy and prove it live on all four machines",
+          why: "Supervisors reported success they had not verified, a lost reply could queue a todo twice, an unreachable mailbox read the same as an empty one, and nothing restarted a supervisor's own units. The repair (agent_blocks machine_supervisor, gateway RequestWatch.php, the Level-3 machine-watchdog timer) is tested offline and live on R46; each machine is green, yellow, blinking yellow or red in the Machine supervisors panel above. 12 of the 54 blocked requests were blocked by these defects and need one re-check each once it is deployed, not a resubmit.",
+          owner: "Claude Code on Rosemary46",
+          requests: ["rq_3db6f3a751608072c1522069"],
+          prompt_for: "ChatGPT, inside rq_3db6f3a75160",
+          prompt: `Read agent_bridge/docs/SUPERVISOR_RELIABILITY_REPAIR_2026-12-10.md in agent_blocks. For each request it lists under "Blocked by a supervisor defect", read the request's current state and its child tasks, then record one request_update saying whether the original blocker is gone (with the task id or status read that proves it) or what still blocks it. Do not resubmit, close or mark any of them complete; EG closes requests.`,
+        },
         {
           title:
             "Personal tax project 2020–2025: verify the plan milestones before any further filing work",

@@ -49,6 +49,7 @@ from monitoring import model_registry
 from monitoring import printer_panel
 from monitoring import live_activity
 from monitoring import worker_activity
+from monitoring import supervisor_health
 from monitoring import service_management
 from monitoring.pc_metrics import PC_MONITORS
 from monitoring.ssh_checks import SSH_CONNECTIONS
@@ -337,6 +338,8 @@ class GetRoutesMixin:
 
         if path == '/api/worker-activity':
             return self.json_response(worker_activity.payload())
+        if path == '/api/supervisor-health':
+            return self.json_response(supervisor_health.payload())
 
         if path == '/api/remediation-models':
             # Same registry Worker Activity already renders as disabled buttons for
