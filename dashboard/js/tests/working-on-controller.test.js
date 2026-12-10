@@ -14,6 +14,10 @@ function fakeDoc() {
     addEventListener(type, fn) {
       this.listeners[type] = fn;
     },
+    // The controller keeps open <details> open across a re-render; this fake has none.
+    querySelectorAll() {
+      return [];
+    },
   };
   return {
     body,

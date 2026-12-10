@@ -724,18 +724,8 @@ body.startup-loading .sidebar {
     text-decoration: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .notes-preview .notes-deed-review-active-line,
-  .plan-for-today-row.notes-deed-review-active-line,
-  .worker-request.notes-deed-review-active-line {
-    animation: none;
-    background-color: #fff59d;
-  }
-  .plan-for-today-row.plan-for-today-blocker.notes-deed-review-active-line,
-  .worker-request.worker-request-blocker {
-    background: #b42318;
-  }
-}
+/* No prefers-reduced-motion override here: the active warning must blink even when Windows'
+   animation effects are off (notes-deed-review.test.js). Blockers are already still and red above. */
 .notes-preview .notes-color-red { color: #C0392B; }
 .notes-preview .notes-color-orange { color: #D35400; }
 .notes-preview .notes-color-yellow { color: #B7950B; }
