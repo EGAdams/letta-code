@@ -9,9 +9,10 @@
 // (the test checks there are no duplicates).
 
 export const WORKING_ON_BOARD = {
-  reviewed_at: "2026-12-07",
-  reviewed_by: "Claude Code (session on Rosemary46)",
-  ledger_open_at_review: 49,
+  reviewed_at: "2026-12-08",
+  reviewed_by:
+    "Interim priority review (EG request; supplied partial gateway snapshot)",
+  ledger_open_at_review: 50,
   groups: [
     {
       key: "broken",
@@ -19,6 +20,16 @@ export const WORKING_ON_BOARD = {
       title: "1. Still broken: fix these first",
       note: "Each of these makes other work unsafe or impossible. Work is live on a machine but in no commit, or the release gate is red.",
       items: [
+        {
+          title:
+            "Personal tax project 2020–2025: verify the plan milestones before any further filing work",
+          why: "Highest financial and deadline risk in the supplied snapshot. rq_7abc720f9e23f09b1b745efa is blocked; no live evidence was available here to confirm which milestones are complete. Preserve existing records and verify milestones before requesting or uploading anything again.",
+          owner:
+            "EG / ChatGPT request owner for decisions; tax work agent only after the milestone check",
+          requests: ["rq_7abc720f9e23f09b1b745efa"],
+          prompt_for: "ChatGPT, inside rq_7abc720f9e23f09b1b745efa",
+          prompt: `Read the current request and existing attachments/results first. Build a 2020–2025 milestone table from evidence already present: year, required item, evidence on hand, missing item, deadline, and next owner. Do not re-upload documents already present, take financial action, or close the request. If a milestone or deadline is unclear, ask EG one focused question and record it with request_update. Leave the request blocked until the exact blocker is cleared.`,
+        },
         {
           title:
             "SQMC's live dashboard runs 14 uncommitted files (Plan for Today priorities, red blocker cards on this tab, Recently Stored)",
@@ -127,20 +138,20 @@ Write one line of evidence per request so ChatGPT can close it.`,
         {
           title:
             "Bring Fifth Third's activity into the books while Cashy is signed in",
-          why: "Cashy signed in to Fifth Third on R46 on 2026-12-06/07 (click_login t_7e240214…). The Mazda routing code exists and its tests pass. Only the live run is missing. The snapshot → Scala filing step still needs building, because Scala's storage takes scanner scan ids only.",
+          why: "Cashy signed in to Fifth Third on R46 on 2026-12-06/07 (click_login t_7e240214…). The supplied snapshot still marks rq_c622369f and rq_82fe7068ec4883b708accb69 blocked, while rq_253910f8ba89b89637b491a4 is blocked. Verify signed-in state and capture/recovery evidence before filing; no financial action or password entry is authorized here. The snapshot-to-Scala handoff remains an implementation dependency.",
           owner:
             "ChatGPT drives cashy-r46; Claude Code builds the snapshot handoff",
           requests: ["rq_c622369f", "rq_82fe7068ec4883b708accb69"],
           prompt_for:
             "ChatGPT (cashy-r46), then Claude Code on SQMC for the handoff",
-          prompt: `Part A, for ChatGPT, inside request rq_c622369f: through Bridge agent cashy-r46 (machine R46, session r46-bridge), run status. If it is signed in, select_account for Essential Checking 5938 and then River of Life One 6285 (always name the account; 5938 is shared), and run recent_transactions for today. Hand the rows to Mazda's statement store step. If Cashy reports awaiting_user_login, stop and ask EG to sign in. Never type a password. Record what was stored with request_update.
+          prompt: `First read the current states of rq_c622369f, rq_82fe7068ec4883b708accb69, and rq_253910f8ba89b89637b491a4; this supplied list is partial, so do not infer that omitted Cashy requests are closed. Part A, for ChatGPT, inside request rq_c622369f: through Bridge agent cashy-r46 (machine R46, session r46-bridge), run status. If it is signed in, select_account for Essential Checking 5938 and then River of Life One 6285 (always name the account; 5938 is shared), and run recent_transactions for today. Hand rows to Mazda's statement store step only after capture is verified. If Cashy reports awaiting_user_login, stop and ask EG to sign in. Never type a password or make a financial change. Record evidence with request_update.
 
 Part B, for Claude Code on SQMC, request rq_82fe7068ec4883b708accb69: add a snapshot-to-Scala handoff. Scala's storage (adws/adw_scala_storage.py, lancedb_memory/scala/storage/) copies by scanner scan id only. Add a second source, a Cashy snapshot file, behind the same interface: protected destination, no overwrite, SHA-256 checked after, a sidecar, and an audit line. EG has already authorised automatic filing after a verified capture. Write it test-first, run the scala and cashy suites, commit, deploy agent_blocks, and verify by filing one real snapshot and checking its hash on the destination.`,
         },
         {
           title:
             "Finish Sheila's last acceptance item, then her follow-up request",
-          why: "Sheila passed 19 of 20 live tests on 2026-11-26. T19, the dashboard readiness card, was held back only because SQMC's dashboard tree was dirty. Once item 1 above is committed, that is unblocked. rq_7e402704 is the follow-up acceptance before any Felicia clone.",
+          why: "rq_7e402704 is idle in the supplied snapshot and is a dependency for Felicia readiness. Sheila's 19/20 result is historical, not current acceptance evidence; finish the live BATI checks and supervisor/readiness proof before any Felicia clone or close.",
           owner: "Claude Code on SQMC (card) + ChatGPT (sheila agent)",
           requests: ["rq_b0bf4a3307995bb6ac4e1b92", "rq_7e402704"],
           prompt_for:
