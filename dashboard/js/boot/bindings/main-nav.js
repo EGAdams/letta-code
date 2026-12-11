@@ -2,7 +2,7 @@
 //
 // Most main-nav targets are a plain view switch; the sections that open a sub-nav
 // (Status, Agent Management, Project Plans, Agent Blocks, Process Flows,
-// ROL Finance, Debugger) hide the main nav and hand off to that section's own
+// ROL Finance, EG Finances, Debugger) hide the main nav and hand off to that section's own
 // landing.
 
 export function bindMainNav({
@@ -20,6 +20,7 @@ export function bindMainNav({
   PRN,
   WKR,
   WOK,
+  EGF,
   statusHome,
 }) {
   const agentBlocksFrame = doc.getElementById("agent-block-frame");
@@ -144,6 +145,13 @@ export function bindMainNav({
           '[data-nav="rol-finance"]',
           "rol-finance-plan",
         );
+        return;
+      }
+
+      if (target === "eg-finance" && nav.egFinance && EGF) {
+        nav.main.classList.add("hidden");
+        nav.egFinance.classList.remove("hidden");
+        void EGF.open();
         return;
       }
 

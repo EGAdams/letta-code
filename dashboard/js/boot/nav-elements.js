@@ -20,6 +20,7 @@ export function collectNavElements(doc = document) {
     voiceCommunication: doc.getElementById("nav-voice-communication"),
     rolFinance: doc.getElementById("nav-rol-finance"),
     rolFinanceReports: doc.getElementById("nav-rol-finance-reports"),
+    egFinance: doc.getElementById("nav-eg-finance"),
     scanners: doc.getElementById("nav-scanners"),
     modelStats: doc.getElementById("nav-model-stats"),
     pcMonitor: doc.getElementById("nav-pc-monitor"),

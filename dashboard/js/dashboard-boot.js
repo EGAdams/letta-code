@@ -21,6 +21,7 @@ import { createAgentTabStatus } from "./boot/agent-tab-status.js";
 import { bindNavigation } from "./boot/bindings/index.js";
 import { createDashboardVersion } from "./boot/dashboard-version.js";
 import { applyDeepLink } from "./boot/deep-link.js";
+import { createEgFinance } from "./boot/eg-finance.js";
 import { createGates } from "./boot/gates.js";
 import { createModelStats } from "./boot/model-stats.js";
 import {
@@ -199,6 +200,7 @@ const statusHome = createStatusHome({ doc, http });
 statusHome.bind();
 const SSHM = createSshManager({ doc, http, nav, viewNav, tabFactory });
 const RF = createRolFinance({ doc, http, nav, viewNav });
+const EGF = createEgFinance({ doc, http, nav, viewNav });
 const scanners = setupScanners({
   doc,
   win,
@@ -226,6 +228,7 @@ bindNavigation({
   WKR,
   WOK,
   RF,
+  EGF,
   scanners,
   statusHome,
 });
