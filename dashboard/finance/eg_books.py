@@ -119,6 +119,16 @@ def database_for_org(map_path: Path, org_id: int = EG_ORG_ID) -> str:
     return str(database)
 
 
+def vendor_yaml_for_org(map_path: Path, org_id: int = EG_ORG_ID) -> str:
+    """The org's own vendor-key file (relative to rol_finances) from org_books.json."""
+    raw = json.loads(Path(map_path).read_text(encoding="utf-8"))
+    entry = raw.get(str(org_id))
+    vendor_yaml = entry.get("vendor_yaml") if isinstance(entry, dict) else None
+    if not vendor_yaml:
+        raise LookupError(f"org {org_id} has no vendor-key file of its own in {map_path}")
+    return str(vendor_yaml)
+
+
 def parse_month_key(key: str) -> tuple[int, int]:
     match = MONTH_KEY.match(key or "")
     if not match:
