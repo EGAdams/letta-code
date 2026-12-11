@@ -101,6 +101,7 @@ export { DomNavigationController } from "./dom-navigation-controller.js";
 export { DomTabFactory } from "./dom-tab-factory.js";
 export { DomVendorReviewView } from "./dom-vendor-review-view.js";
 export { EdgeTtsSpeechSynthesizer } from "./edge-tts-speech-synthesizer.js";
+export { EgCategoryPicker } from "./eg-category-picker.js";
 export { EgFinanceController } from "./eg-finance-controller.js";
 export { FakeConversationAgent } from "./fake-conversation-agent.js";
 export { FetchHttpClient } from "./fetch-http-client.js";

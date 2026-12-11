@@ -603,7 +603,7 @@
       ></iframe>
     </section>
 
-    <!-- EG Finances: EG Adams' own books (org 3), read-only. Filled by EgFinanceController. -->
+    <!-- EG Finances: EG Adams' own books (org 3). Filled by EgFinanceController; rows open EgCategoryPicker. -->
     <section id="eg-finance" class="view">
       <style>
         #eg-finance .eg-finance-note { color: #6b7280; }
@@ -613,6 +613,46 @@
         #eg-finance .eg-finance-table th, #eg-finance .eg-finance-table td { border-bottom: 1px solid #d9e1ec; padding: 7px 10px; text-align: left; vertical-align: top; }
         #eg-finance .eg-finance-table th { background: #eef4ff; color: #172554; }
         #eg-finance .eg-finance-table .number { text-align: right; white-space: nowrap; }
+        /* Windows XP Luna category picker (EG Finances: copied from the ROL report's Set Category dialog) */
+        #eg-category-picker { position:fixed; inset:0; background:rgba(0,0,0,.38); display:none; align-items:center; justify-content:center; z-index:9999; font-family:Tahoma,"MS Sans Serif",sans-serif; font-size:11px; color:#000; }
+        #eg-category-picker.open { display: flex; }
+        #eg-category-picker .cp-panel { background:#ece9d8; border:3px solid #0054e3; border-radius:0; width:min(430px,94vw); max-height:86vh; display:flex; flex-direction:column; box-shadow:2px 3px 8px rgba(0,0,0,.55); overflow:hidden; }
+        #eg-category-picker .cp-titlebar { min-height:25px; box-sizing:border-box; padding:3px 3px 3px 5px; display:flex; align-items:center; justify-content:space-between; background:linear-gradient(90deg,#0058ee 0%,#3b8cf5 72%,#0054e3 100%); color:#fff; text-shadow:1px 1px #0f2c91; }
+        #eg-category-picker .cp-titlebar h3 { margin:0; font:700 13px Tahoma,"MS Sans Serif",sans-serif; letter-spacing:.1px; }
+        #eg-category-picker .cp-titlebar-close { width:21px; height:21px; padding:0 0 2px; border:1px solid #fff; border-radius:3px; background:linear-gradient(135deg,#e99a80 0%,#d83d16 52%,#a21b0a 100%); color:#fff; box-shadow:inset 0 0 0 1px #f3a38a,1px 1px 0 #003caa; font:700 16px/17px Arial,sans-serif; cursor:pointer; text-shadow:1px 1px #7a1205; }
+        #eg-category-picker .cp-titlebar-close:hover { background:linear-gradient(135deg,#ffc1ac 0%,#ef542d 52%,#bd260f 100%); }
+        #eg-category-picker .cp-head { padding:9px 10px 7px; }
+        #eg-category-picker .cp-head p { margin:0; padding:7px 10px; border:1px solid #7f9db9; font:700 11px Tahoma,"MS Sans Serif",sans-serif; color:#000; word-break:break-word; }
+        #eg-category-picker .cp-list { overflow-y:auto; padding:6px 10px 8px; display:flex; flex-direction:column; gap:5px; }
+        #eg-category-picker .cp-square { border:1px solid #003c74; border-radius:2px; padding:7px 10px; box-shadow:inset 1px 1px rgba(255,255,255,.8),inset -1px -1px rgba(0,0,0,.22); font:700 11px Tahoma,"MS Sans Serif",sans-serif; cursor:pointer; text-align:center; }
+        #eg-category-picker .cp-square.current { outline:1px dotted #000; outline-offset:-4px; border-color:#000080; }
+        #eg-category-picker .cp-square:hover { outline:1px dotted #000; outline-offset:-4px; filter:brightness(1.04); }
+        #eg-category-picker .cp-foot { padding:8px 10px 10px; border-top:1px solid #aca899; display:flex; flex-direction:column; align-items:stretch; gap:7px; }
+        #eg-category-picker .cp-msg { font:11px Tahoma,"MS Sans Serif",sans-serif; }
+        #eg-category-picker .cp-msg:empty { display:none; }
+        #eg-category-picker .cp-document-actions, #eg-category-picker .cp-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:7px; }
+        #eg-category-picker .cp-dialog-actions { border-top:1px solid #fff; padding-top:7px; box-shadow:0 -1px #aca899; }
+        #eg-category-picker .cp-document-button, #eg-category-picker .cp-close, #eg-category-picker .cp-ask-mazda, #eg-category-picker .cp-undo-action { min-width:75px; min-height:23px; border:1px solid #003c74; border-radius:3px; padding:3px 12px; background:linear-gradient(#fff 0%,#f5f3e9 45%,#e3dfcf 100%); color:#000; box-shadow:inset 1px 1px #fff,inset -1px -1px #aca899; font:11px Tahoma,"MS Sans Serif",sans-serif; cursor:pointer; }
+        #eg-category-picker .cp-document-button:hover, #eg-category-picker .cp-close:hover, #eg-category-picker .cp-ask-mazda:hover, #eg-category-picker .cp-undo-action:hover:not([disabled]) { border-color:#e68b2c; box-shadow:inset 0 0 0 1px #ffcf69,inset 1px 1px #fff; }
+        #eg-category-picker .cp-document-button:active, #eg-category-picker .cp-close:active, #eg-category-picker .cp-ask-mazda:active, #eg-category-picker .cp-undo-action:active:not([disabled]) { background:#e3dfcf; box-shadow:inset 1px 1px #aca899; padding:4px 11px 2px 13px; }
+        #eg-category-picker .cp-document-button:focus-visible, #eg-category-picker .cp-close:focus-visible, #eg-category-picker .cp-ask-mazda:focus-visible, #eg-category-picker .cp-undo-action:focus-visible, #eg-category-picker .cp-titlebar-close:focus-visible { outline:1px dotted #000; outline-offset:-4px; }
+        #eg-category-picker .cp-document-button[disabled], #eg-category-picker .cp-undo-action[disabled] { color:#aca899; text-shadow:1px 1px #fff; border-color:#aca899; cursor:not-allowed; }
+        #eg-category-picker .cp-foot button { white-space:nowrap; line-height:1.15; }
+        @media (max-width:520px) {
+        #eg-category-picker .cp-document-actions, #eg-category-picker .cp-dialog-actions { justify-content:stretch; }
+        #eg-category-picker .cp-document-actions button, #eg-category-picker .cp-dialog-actions button { flex:1 1 auto; }
+        }
+        #eg-category-picker .cp-vendor { padding:0 10px 6px; display:flex; flex-direction:column; gap:3px; }
+        #eg-category-picker .cp-vendor-label { font:700 11px Tahoma,"MS Sans Serif",sans-serif; }
+        #eg-category-picker .cp-vendor-key { border:1px solid #7f9db9; padding:3px 5px; font:11px Tahoma,"MS Sans Serif",sans-serif; background:#fff; color:#000; }
+        #eg-category-picker .cp-vendor-hint { color:#555; font:10px Tahoma,"MS Sans Serif",sans-serif; }
+        #eg-finance .eg-vt-card { background:#fff; border:1px solid #d9e1ec; border-radius:10px; padding:14px 16px; margin:0 0 20px; box-shadow:0 1px 3px rgba(15,23,42,.06); }
+        #eg-finance .eg-vt-card h2 { margin:0 0 4px; color:#172554; }
+        #eg-finance .eg-vt-card .muted { color:#6b7280; margin:0 0 10px; }
+        #eg-finance #eg-verified-transactions td { border-bottom:1px solid rgba(255,255,255,.55); }
+        #eg-finance #eg-verified-transactions tbody tr[title] { cursor:pointer; }
+        #eg-finance #eg-verified-transactions tbody tr[title]:hover { outline:2px solid #2563eb; outline-offset:-2px; }
+        #eg-finance .eg-finance-expenses summary { cursor:pointer; font-weight:700; color:#172554; padding:6px 0; }
       </style>
       <div id="eg-finance-content"><p>Loading EG's books…</p></div>
     </section>

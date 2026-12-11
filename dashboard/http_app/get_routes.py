@@ -600,6 +600,12 @@ class GetRoutesMixin:
             except Exception as e:
                 return self.json_response({'years': [], 'error': str(e)})
 
+        if path == '/api/eg-finance/categories':
+            try:
+                return self.json_response(eg_books_service.categories())
+            except Exception as e:
+                return self.json_response({'categories': [], 'error': str(e)})
+
         if path == '/api/eg-finance/month':
             month = (query.get('month', [''])[0] or '').strip()
             try:

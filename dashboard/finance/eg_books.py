@@ -13,6 +13,8 @@ module as their last four digits only.
 Two GET routes use it (http_app/get_routes.py):
     /api/eg-finance/months              years, and each month's counts and totals
     /api/eg-finance/month?month=YYYY-MM that month's expenses and bank transactions
+
+Writing a category is finance/eg_categorize.py's job, not this reader's.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Optional, Protocol
 
 from pydantic import BaseModel
 
@@ -85,6 +87,14 @@ class TransactionRow(BaseModel):
     category: str
     account: str
     amount: str
+    category_id: Optional[int] = None
+    # How the Verified Transactions window paints the row, and the vendor key
+    # its Set Category dialog offers first. Filled in by the service, which
+    # holds EG's taxonomy and vendor-key file; this reader knows neither.
+    cls: str = "cat-uncategorized"
+    bg: str = "#BFBFBF"
+    fg: str = "#000000"
+    suggested_vendor_key: str = ""
 
 
 class MonthDetail(BaseModel):
@@ -198,7 +208,7 @@ class EgBooksReader:
             (self._org_id, first, last))
         transaction_rows = self._select(
             "SELECT t.id, t.transaction_date, t.description, t.transaction_type, t.account_number,"
-            " t.amount, c.name AS category"
+            " t.amount, t.category_id, c.name AS category"
             " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
             " WHERE t.org_id = %s AND t.transaction_date BETWEEN %s AND %s"
             " ORDER BY t.transaction_date, t.id",
@@ -211,7 +221,8 @@ class EgBooksReader:
         transactions = [TransactionRow(
             id=int(r["id"]), date=_day(r.get("transaction_date")), description=str(r.get("description") or ""),
             type=str(r.get("transaction_type") or ""), category=str(r.get("category") or ""),
-            account=mask_account(r.get("account_number")), amount=_money(r.get("amount")))
+            account=mask_account(r.get("account_number")), amount=_money(r.get("amount")),
+            category_id=(int(r["category_id"]) if r.get("category_id") is not None else None))
             for r in transaction_rows]
         return MonthDetail(
             key=key, label=month_label(year, month), org_id=self._org_id, database=self._database,

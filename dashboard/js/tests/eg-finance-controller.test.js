@@ -141,11 +141,31 @@ describe("EgFinanceController", () => {
     ).toBe(true);
     const tables = view.querySelectorAll("table");
     expect(tables.length).toBe(2);
+    expect(texts(view.querySelectorAll("h2"))).toContain(
+      "Verified Transactions",
+    );
     const cells = texts(view.querySelectorAll("td"));
     expect(cells).toContain("<b>Kroger</b>"); // text, never parsed as HTML
-    expect(cells).toContain("••1234");
+    expect(cells).toContain("KROGER #123");
+    expect(cells).toContain("-$12.34");
     expect(cells).toContain("yes");
     expect(view.innerHTML).toBe("");
+  });
+
+  test("bank rows are grey Uncategorized rows until a category is set", async () => {
+    const { controller, view } = setup((url) =>
+      url.includes("month?") ? JANUARY : MONTHS,
+    );
+    await controller.open();
+
+    await controller.openMonth("2025-01");
+
+    const tr = view.querySelector("tr[data-transaction-id]");
+    expect(tr.style.background).toBe("#BFBFBF");
+    expect(tr.dataset.category).toBe("Uncategorized");
+    expect(tr.querySelector(".eg-vt-category").textContent).toBe(
+      "Uncategorized",
+    );
   });
 
   test("a server error is shown, not swallowed", async () => {

@@ -1,3 +1,5 @@
+import { paintRow, UNCATEGORIZED } from "./eg-category-picker.js";
+
 /**
  * EgFinanceController — the EG Finances tab: EG Adams' own books (org 3,
  * eg_adams_finance), by year and month, read-only.
@@ -5,13 +7,18 @@
  * The sub-nav holds Back, one tab per year that has records, and the selected
  * year's month tabs (the same teal `.month-tab`s ROL Finance → Reports uses).
  * A year tab shows that year's months with counts and totals; a month tab
- * shows the month's expenses and bank transactions.
+ * shows the month the way a ROL report shows a statement: a "Verified
+ * Transactions" window of the month's bank rows, each painted in its
+ * category's colours (grey for Uncategorized). Clicking a row opens the
+ * injected Set Category dialog (eg-category-picker.js), the one thing on this
+ * tab that writes -- to EG's own books only. The month's expenses sit below,
+ * folded away.
  *
- * Every figure comes from finance/eg_books.py through two GET routes; nothing
- * here writes. All text goes into the page as textContent, never as HTML.
+ * Every figure comes from finance/eg_books.py through GET routes. All text
+ * goes into the page as textContent, never as HTML.
  *
- * Programs to interfaces: http (getJSON), doc (createElement), and the view
- * callbacks are injected by js/boot/eg-finance.js.
+ * Programs to interfaces: http (getJSON), doc (createElement), the picker and
+ * the view callbacks are injected by js/boot/eg-finance.js.
  */
 export class EgFinanceController {
   constructor({
@@ -23,6 +30,8 @@ export class EgFinanceController {
     viewId = "eg-finance",
     monthsEndpoint = "/api/eg-finance/months",
     monthEndpoint = "/api/eg-finance/month",
+    categoriesEndpoint = "/api/eg-finance/categories",
+    picker = null,
   }) {
     this._http = http;
     this._nav = nav;
@@ -32,6 +41,10 @@ export class EgFinanceController {
     this._viewId = viewId;
     this._monthsEndpoint = monthsEndpoint;
     this._monthEndpoint = monthEndpoint;
+    this._categoriesEndpoint = categoriesEndpoint;
+    this._picker = picker;
+    this._categoriesLoaded = false;
+    this._categoriesError = "";
     this._years = [];
     this._year = null;
     this._monthKey = null;
@@ -96,7 +109,23 @@ export class EgFinanceController {
       this._message(`Could not read ${monthKey}: ${data.error}`, true);
       return;
     }
+    await this._loadCategories();
+    if (this._monthKey !== monthKey) return;
     this._renderMonth(data);
+  }
+
+  /** The dialog's squares, from EG's own categories table, read once. */
+  async _loadCategories() {
+    if (!this._picker || this._categoriesLoaded) return;
+    try {
+      const data = await this._http.getJSON(this._categoriesEndpoint);
+      if (data?.error) throw new Error(data.error);
+      this._picker.setCategories(data?.categories || []);
+      this._categoriesLoaded = true;
+      this._categoriesError = "";
+    } catch (err) {
+      this._categoriesError = err?.message || String(err);
+    }
   }
 
   // ── nav ──────────────────────────────────────────────────────────────────
@@ -166,7 +195,7 @@ export class EgFinanceController {
     this._view.appendChild(
       this._el(
         "p",
-        `EG Adams' own books (org 3${this._database ? `, ${this._database}` : ""}). Read-only.`,
+        `EG Adams' own books (org 3${this._database ? `, ${this._database}` : ""}).`,
         "eg-finance-note",
       ),
     );
@@ -231,35 +260,126 @@ export class EgFinanceController {
     const transactions = Array.isArray(data.transactions)
       ? data.transactions
       : [];
-    this._view.appendChild(
-      this._table(
-        `Expenses: ${expenses.length}, total ${data.expense_total}`,
-        ["Date", "Description", "Category", "Method", "Verified", "Amount"],
-        expenses.map((e) => [
-          e.date,
-          e.description,
-          e.category || "Uncategorized",
-          e.method,
-          e.human_verified ? "yes" : "",
-          e.amount,
-        ]),
-        [5],
+    this._view.appendChild(this._verifiedTransactions(data, transactions));
+    const folded = this._el("details", null, "eg-finance-expenses");
+    folded.appendChild(
+      this._el(
+        "summary",
+        `Expenses: ${expenses.length}, total ${formatMoney(data.expense_total)}`,
       ),
     );
-    this._view.appendChild(
-      this._table(
-        `Bank transactions: ${transactions.length}, debits ${data.debit_total}, credits ${data.credit_total}`,
-        ["Date", "Description", "Type", "Category", "Account", "Amount"],
-        transactions.map((t) => [
-          t.date,
-          t.description,
-          t.type,
-          t.category,
-          t.account,
-          t.amount,
-        ]),
-        [5],
-      ),
+    const table = this._table(
+      null,
+      ["Date", "Description", "Category", "Method", "Verified", "Amount"],
+      expenses.map((e) => [
+        e.date,
+        e.description,
+        e.category || "Uncategorized",
+        e.method,
+        e.human_verified ? "yes" : "",
+        e.amount,
+      ]),
+      [5],
     );
+    Array.from(table.querySelector("tbody").children).forEach((tr, i) => {
+      tr.dataset.expenseId = String(expenses[i]?.id ?? "");
+      tr.children[2]?.classList.add("eg-expense-category");
+    });
+    folded.appendChild(table);
+    this._view.appendChild(folded);
   }
+
+  /** The ROL report's "Verified Transactions" window, for EG's bank rows. */
+  _verifiedTransactions(data, transactions) {
+    const card = this._el("section", null, "eg-vt-card");
+    card.appendChild(this._el("h2", "Verified Transactions"));
+    const uncategorized = transactions.filter(
+      (t) => (t.category || "Uncategorized") === "Uncategorized",
+    ).length;
+    card.appendChild(
+      this._el(
+        "p",
+        `The ${transactions.length} bank transactions from EG's statements for ${data.label}` +
+          ` (debits ${formatMoney(data.debit_total)}, credits ${formatMoney(data.credit_total)}),` +
+          ` ${uncategorized} of them uncategorized. Click a row to set its category; the vendor key` +
+          " you save with it goes into EG's vendor key file.",
+        "muted",
+      ),
+    );
+    if (this._categoriesError) {
+      card.appendChild(
+        this._el(
+          "p",
+          `Categories could not be read, so rows cannot be set yet: ${this._categoriesError}`,
+          "eg-finance-error",
+        ),
+      );
+    }
+    const table = this._el("table", null, "eg-finance-table eg-vt-table");
+    table.id = "eg-verified-transactions";
+    const head = this._el("tr");
+    for (const [h, cls] of [
+      ["Description", ""],
+      ["Amount", "number"],
+      ["Date", ""],
+      ["Category", ""],
+    ]) {
+      head.appendChild(this._el("th", h, cls));
+    }
+    const thead = this._el("thead");
+    thead.appendChild(head);
+    table.appendChild(thead);
+    const body = this._el("tbody");
+    const clickable = Boolean(this._picker) && !this._categoriesError;
+    for (const t of transactions) {
+      const tr = this._el("tr");
+      tr.dataset.transactionId = String(t.id);
+      tr.dataset.vendorKey = t.suggested_vendor_key || "";
+      if (clickable) tr.title = "Click row to open category picker";
+      tr.appendChild(this._el("td", t.description));
+      tr.appendChild(this._el("td", formatMoney(t.amount), "number"));
+      tr.appendChild(this._el("td", t.date));
+      tr.appendChild(
+        this._el("td", t.category || "Uncategorized", "eg-vt-category"),
+      );
+      paintRow(tr, {
+        name: t.category || "Uncategorized",
+        cls: t.cls || UNCATEGORIZED.cls,
+        bg: t.bg || UNCATEGORIZED.bg,
+        fg: t.fg || UNCATEGORIZED.fg,
+      });
+      if (clickable) {
+        tr.addEventListener("click", () =>
+          this._picker.open(
+            { ...t, amount: formatMoney(t.amount) },
+            tr,
+            (res) => this._expenseFiled(res),
+          ),
+        );
+      }
+      body.appendChild(tr);
+    }
+    table.appendChild(body);
+    card.appendChild(table);
+    return card;
+  }
+
+  /** After a pick, the folded Expenses table shows the expense's new category. */
+  _expenseFiled(res) {
+    if (res?.expense_id === null || res?.expense_id === undefined) return;
+    this._view.querySelectorAll("tr").forEach((tr) => {
+      if (tr.dataset.expenseId !== String(res.expense_id)) return;
+      const cell = tr.querySelector(".eg-expense-category");
+      if (cell) cell.textContent = res.category;
+    });
+  }
+}
+
+/** "-4.11" → "-$4.11", the way a ROL report shows a signed amount. */
+export function formatMoney(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  const negative = text.startsWith("-");
+  const digits = negative ? text.slice(1) : text;
+  return `${negative ? "-" : ""}$${digits}`;
 }
