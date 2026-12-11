@@ -37,7 +37,7 @@ from agent_thoughts import message_text as _msg_text
 from agents import conversation_management
 from chatgpt_provider_status import ChatGptProviderSwapRequest
 from codex_sync_status import CodexSyncRequest, CodexSyncToggleRequest
-from finance import manual_entry
+from finance import eg_books_service, manual_entry
 from finance.human_verification import HumanVerificationRequest
 from health import frita
 from hosts import LETTA_BASE_URL
@@ -436,6 +436,19 @@ class PostRoutesMixin:
                 return self.error_response('Invalid JSON', 400)
             return self.json_response(
                 current_ports().expense.submit_manual_expense_entry(data))
+
+        # EG Finances' Set Category dialog. EG's own books only: the ROL
+        # report dialog's endpoints write nonprofit_finance, so this is a
+        # separate door, and finance/eg_categorize.py refuses the ROL database.
+        if path == '/api/eg-finance/set-category':
+            try:
+                return self.json_response(eg_books_service.set_category(json.loads(body)))
+            except (ValueError, ValidationError, LookupError) as exc:
+                return self.error_response(str(exc), 400)
+            except PermissionError as exc:
+                return self.error_response(str(exc), 403)
+            except Exception as exc:
+                return self.error_response(str(exc), 503)
 
         # The Edit Expense button's two calls: find an already-stored row, then
         # correct it. Save All only ever inserts, so these are the write path

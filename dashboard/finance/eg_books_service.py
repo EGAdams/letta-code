@@ -1,4 +1,4 @@
-"""Composition root for the EG Finances tab's two GET routes.
+"""Composition root for the EG Finances tab's routes.
 
 finance/eg_books.py holds the read-only reader and knows nothing about where
 the books live; this module names the concretes: PyMySQL, the login the
@@ -10,18 +10,26 @@ The routes import this module directly rather than reaching for `srv.` names
 (see tests/test_http_app_ports.py). A reader is built per request, so a
 changed org map or login is seen without a restart.
 """
+import contextlib
+import io
 import os
 import sys
+from pathlib import Path
 
 from paths import ROL_FINANCES_DIR
 
-from . import eg_books
+from . import eg_books, eg_categorize
 
 RECEIPT_PARSING_TOOLS = os.path.join(ROL_FINANCES_DIR, 'receipt_parsing_tools')
 ORG_BOOKS_MAP_PATH = os.path.join(ROL_FINANCES_DIR, 'e_two_e_processing', 'org_books.json')
+# EG's vendor keys: the same sectioned format as ROL's vendor_category.yaml,
+# beside it, but a file of EG's own -- a key EG files under "Personal" must
+# never teach ROL's categorizer anything.
+EG_VENDOR_YAML_PATH = os.path.join(ROL_FINANCES_DIR, 'tools', 'categorizer', 'eg_vendor_category.yaml')
 
 
-def build_reader() -> eg_books.EgBooksReader:
+def _connector(autocommit: bool):
+    """(connect, database) for org 3's own books, named by the org map."""
     import pymysql
     import pymysql.cursors
     if RECEIPT_PARSING_TOOLS not in sys.path:
@@ -33,9 +41,54 @@ def build_reader() -> eg_books.EgBooksReader:
         return pymysql.connect(
             host=settings.host, port=int(settings.port), user=settings.user,
             password=settings.password, database=database, charset='utf8mb4',
-            cursorclass=pymysql.cursors.DictCursor, autocommit=True)
+            cursorclass=pymysql.cursors.DictCursor, autocommit=autocommit)
 
+    return connect, database
+
+
+def build_reader() -> eg_books.EgBooksReader:
+    connect, database = _connector(autocommit=True)
     return eg_books.EgBooksReader(connect, database)
+
+
+def build_taxonomy():
+    """EG's own categories table, read the way ROL's dialog reads ROL's."""
+    from category_taxonomy import MySqlCategoryTaxonomy
+    connect, _ = _connector(autocommit=True)
+    return MySqlCategoryTaxonomy(connect, ttl_seconds=0)
+
+
+class RolFormatVendorBook:
+    """EG's vendor-key file, written by rol_finances' own VendorCategoryStore.
+
+    One store per call, so a hand edit to the file is never overwritten from a
+    stale cache. The store prints when a key isn't found; that chatter is
+    swallowed rather than left in the dashboard's log.
+    """
+
+    def __init__(self, path: str = EG_VENDOR_YAML_PATH):
+        self._path = Path(path)
+
+    def _store(self):
+        if ROL_FINANCES_DIR not in sys.path:
+            sys.path.insert(0, ROL_FINANCES_DIR)
+        from tools.categorizer.VendorCategoryStore import VendorCategoryStore  # type: ignore
+        return VendorCategoryStore(path=self._path)
+
+    def resolve(self, description: str):
+        if not self._path.exists():
+            return None
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self._store().resolve_vendor_key(description)
+
+    def save(self, vendor_key: str, category_id: int, raw_description: str) -> None:
+        store = self._store()  # puts rol_finances on sys.path first
+        from tools.categorizer.VendorCategoryEntry import VendorCategoryEntry  # type: ignore
+        with contextlib.redirect_stdout(io.StringIO()):
+            store.upsert(VendorCategoryEntry(
+                name=vendor_key, base=vendor_key, vendor_key=vendor_key, category_id=category_id,
+                raw_descriptions=[raw_description] if raw_description else None))
+            store.add_alias(vendor_key, eg_categorize.alias_regex(vendor_key))
 
 
 def months() -> dict:
@@ -44,5 +97,30 @@ def months() -> dict:
 
 
 def month(month_key: str) -> dict:
-    """GET /api/eg-finance/month?month=YYYY-MM: that month's expenses and bank rows."""
-    return build_reader().month(month_key).model_dump()
+    """GET /api/eg-finance/month?month=YYYY-MM: that month's expenses and bank rows,
+    each bank row painted by EG's categories and offered a vendor key."""
+    detail = build_reader().month(month_key)
+    taxonomy = build_taxonomy()
+    book = RolFormatVendorBook()
+    for row in detail.transactions:
+        style = eg_categorize.style_of(taxonomy, row.category_id)
+        row.category, row.cls, row.bg, row.fg = style.name, style.cls, style.bg, style.fg
+        try:
+            known = book.resolve(row.description)
+        except Exception:
+            known = None
+        row.suggested_vendor_key = known or eg_categorize.suggest_vendor_key(row.description)
+    return detail.model_dump()
+
+
+def categories() -> dict:
+    """GET /api/eg-finance/categories: the Set Category dialog's squares."""
+    return {'categories': [c.model_dump() for c in eg_categorize.palette(build_taxonomy())]}
+
+
+def set_category(payload: dict) -> dict:
+    """POST /api/eg-finance/set-category: file one bank row (and its expense) in EG's books."""
+    request = eg_categorize.SetCategoryRequest.model_validate(payload)
+    connect, database = _connector(autocommit=False)
+    categorizer = eg_categorize.EgCategorizer(connect, database, build_taxonomy(), RolFormatVendorBook())
+    return categorizer.set_category(request).model_dump()
