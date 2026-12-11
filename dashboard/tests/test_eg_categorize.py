@@ -253,3 +253,35 @@ def test_rol_format_vendor_book_round_trips_on_its_own_file(tmp_path):
 
     assert path.exists() and "panera_bread" in path.read_text()
     assert book.resolve("Purchases and Adjustments PANERA BREAD 99") == "panera_bread"
+
+
+def test_a_save_keeps_the_files_header_and_a_second_save_keeps_it_once(tmp_path):
+    from finance import eg_books_service
+    path = tmp_path / "vendor_category_eg_taxes.yaml"
+    header = "# Vendor keys for EG Adams' own books (org 3).\n#\n# Started empty.\n"
+    path.write_text(header, encoding="utf-8")
+    book = eg_books_service.RolFormatVendorBook(str(path))
+
+    book.save("panera_bread", 130, "PANERA BREAD 1")
+    book.save("tmobileauto_pay", 3, "TMOBILEAUTO PAY 800")
+
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(header) and text.count("Started empty.") == 1
+    assert book.resolve("FL PANERA BREAD 2") == "panera_bread"
+    assert book.resolve("TMOBILEAUTO PAY 800-937") == "tmobileauto_pay"
+
+
+def test_rols_vendor_file_is_refused():
+    from finance import eg_books_service
+    with pytest.raises(PermissionError):
+        eg_books_service.RolFormatVendorBook(eg_books_service.ROL_VENDOR_YAML_PATH)
+
+
+def test_egs_vendor_file_comes_from_org_books(tmp_path):
+    from finance import eg_books
+    path = tmp_path / "org_books.json"
+    path.write_text('{"3": {"database": "eg_adams_finance",'
+                    ' "vendor_yaml": "tools/categorizer/vendor_category_eg_taxes.yaml"}}')
+    assert eg_books.vendor_yaml_for_org(path, 3) == "tools/categorizer/vendor_category_eg_taxes.yaml"
+    with pytest.raises(LookupError):
+        eg_books.vendor_yaml_for_org(path, 1)

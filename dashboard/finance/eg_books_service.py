@@ -22,10 +22,10 @@ from . import eg_books, eg_categorize
 
 RECEIPT_PARSING_TOOLS = os.path.join(ROL_FINANCES_DIR, 'receipt_parsing_tools')
 ORG_BOOKS_MAP_PATH = os.path.join(ROL_FINANCES_DIR, 'e_two_e_processing', 'org_books.json')
-# EG's vendor keys: the same sectioned format as ROL's vendor_category.yaml,
-# beside it, but a file of EG's own -- a key EG files under "Personal" must
-# never teach ROL's categorizer anything.
-EG_VENDOR_YAML_PATH = os.path.join(ROL_FINANCES_DIR, 'tools', 'categorizer', 'eg_vendor_category.yaml')
+# ROL's vendor keys. EG's are a file of their own, named for org 3 in
+# org_books.json (vendor_category_eg_taxes.yaml): a key EG files under
+# "Personal" must never teach ROL's categorizer anything, so this one is refused.
+ROL_VENDOR_YAML_PATH = os.path.join(ROL_FINANCES_DIR, 'tools', 'categorizer', 'vendor_category.yaml')
 
 
 def _connector(autocommit: bool):
@@ -63,17 +63,33 @@ class RolFormatVendorBook:
 
     One store per call, so a hand edit to the file is never overwritten from a
     stale cache. The store prints when a key isn't found; that chatter is
-    swallowed rather than left in the dashboard's log.
+    swallowed rather than left in the dashboard's log. The store rewrites the
+    whole file and keeps no comments, so the file's header -- what the file is
+    and why it is separate -- is read before a save and put back after it.
+    ROL's own vendor_category.yaml is refused.
     """
 
-    def __init__(self, path: str = EG_VENDOR_YAML_PATH):
+    def __init__(self, path: str):
         self._path = Path(path)
+        if self._path.resolve() == Path(ROL_VENDOR_YAML_PATH).resolve():
+            raise PermissionError("EG's vendor keys are never written to ROL's vendor_category.yaml")
 
     def _store(self):
         if ROL_FINANCES_DIR not in sys.path:
             sys.path.insert(0, ROL_FINANCES_DIR)
         from tools.categorizer.VendorCategoryStore import VendorCategoryStore  # type: ignore
         return VendorCategoryStore(path=self._path)
+
+    def _header(self) -> str:
+        """The comment lines before the first vendor section."""
+        if not self._path.exists():
+            return ""
+        header = []
+        for line in self._path.read_text(encoding="utf-8").splitlines(keepends=True):
+            if line.startswith("# /////") or not line.startswith("#"):
+                break
+            header.append(line)
+        return "".join(header)
 
     def resolve(self, description: str):
         if not self._path.exists():
@@ -82,6 +98,7 @@ class RolFormatVendorBook:
             return self._store().resolve_vendor_key(description)
 
     def save(self, vendor_key: str, category_id: int, raw_description: str) -> None:
+        header = self._header()
         store = self._store()  # puts rol_finances on sys.path first
         from tools.categorizer.VendorCategoryEntry import VendorCategoryEntry  # type: ignore
         with contextlib.redirect_stdout(io.StringIO()):
@@ -89,6 +106,15 @@ class RolFormatVendorBook:
                 name=vendor_key, base=vendor_key, vendor_key=vendor_key, category_id=category_id,
                 raw_descriptions=[raw_description] if raw_description else None))
             store.add_alias(vendor_key, eg_categorize.alias_regex(vendor_key))
+        body = self._path.read_text(encoding="utf-8")
+        if header and not body.startswith(header):
+            self._path.write_text(header + "\n" + body, encoding="utf-8")
+
+
+def build_vendor_book() -> RolFormatVendorBook:
+    """Org 3's own vendor-key file, as org_books.json names it."""
+    relative = eg_books.vendor_yaml_for_org(ORG_BOOKS_MAP_PATH, eg_books.EG_ORG_ID)
+    return RolFormatVendorBook(os.path.join(ROL_FINANCES_DIR, relative))
 
 
 def months() -> dict:
@@ -101,7 +127,7 @@ def month(month_key: str) -> dict:
     each bank row painted by EG's categories and offered a vendor key."""
     detail = build_reader().month(month_key)
     taxonomy = build_taxonomy()
-    book = RolFormatVendorBook()
+    book = build_vendor_book()
     for row in detail.transactions:
         style = eg_categorize.style_of(taxonomy, row.category_id)
         row.category, row.cls, row.bg, row.fg = style.name, style.cls, style.bg, style.fg
@@ -122,5 +148,5 @@ def set_category(payload: dict) -> dict:
     """POST /api/eg-finance/set-category: file one bank row (and its expense) in EG's books."""
     request = eg_categorize.SetCategoryRequest.model_validate(payload)
     connect, database = _connector(autocommit=False)
-    categorizer = eg_categorize.EgCategorizer(connect, database, build_taxonomy(), RolFormatVendorBook())
+    categorizer = eg_categorize.EgCategorizer(connect, database, build_taxonomy(), build_vendor_book())
     return categorizer.set_category(request).model_dump()
