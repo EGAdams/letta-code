@@ -79,6 +79,7 @@
       <button type="button" class="tab" data-nav="main" data-target="plan-for-today">Plan for Today</button>
       <button type="button" class="tab" data-nav="main" data-target="all-monitors">All Monitors</button>
       <button type="button" class="tab" data-nav="main" data-target="rol-finance">ROL Finance</button>
+      <button type="button" class="tab" data-nav="main" data-target="eg-finance">EG Finances</button>
       <button type="button" class="tab" data-nav="main" data-target="sound-equipment">Sound Equipment</button>
       <button type="button" class="tab" data-nav="main" data-target="status" id="btn-system-status">System Status</button>
       <button type="button" class="tab" data-nav="main" data-target="agent-management" id="btn-agent-mgmt">Agent Management</button>
@@ -185,6 +186,11 @@
       <button type="button" class="tab" data-nav="rol-finance" data-target="rol-finance-scanners">Scanners</button>
       <button type="button" class="tab" data-nav="rol-finance" data-target="rol-finance-mazda-objects">Mazda Objects</button>
       <button type="button" class="tab" data-nav="rol-finance" data-target="rol-finance-red-box-project">Red Box Project</button>
+    </nav>
+
+    <!-- EG Finances sub-nav: year tabs, then the chosen year's month tabs (injected by EgFinanceController) -->
+    <nav id="nav-eg-finance" class="hidden">
+      <button type="button" class="tab back-tab" id="btn-back-eg-finance">Back</button>
     </nav>
 
     <!-- ROL Finance Reports sub-nav (report tabs injected dynamically) -->
@@ -595,6 +601,20 @@
         src="/notes_plans_handoffs/amazon_marketplace_report_flow.html"
         title="Amazon Marketplace report build flow"
       ></iframe>
+    </section>
+
+    <!-- EG Finances: EG Adams' own books (org 3), read-only. Filled by EgFinanceController. -->
+    <section id="eg-finance" class="view">
+      <style>
+        #eg-finance .eg-finance-note { color: #6b7280; }
+        #eg-finance .eg-finance-error { color: #b91c1c; font-weight: 700; }
+        #eg-finance .eg-finance-table { width: 100%; border-collapse: collapse; margin: 0 0 28px; font-size: 0.95rem; }
+        #eg-finance .eg-finance-table caption { text-align: left; font-weight: 700; padding: 6px 0; }
+        #eg-finance .eg-finance-table th, #eg-finance .eg-finance-table td { border-bottom: 1px solid #d9e1ec; padding: 7px 10px; text-align: left; vertical-align: top; }
+        #eg-finance .eg-finance-table th { background: #eef4ff; color: #172554; }
+        #eg-finance .eg-finance-table .number { text-align: right; white-space: nowrap; }
+      </style>
+      <div id="eg-finance-content"><p>Loading EG's books…</p></div>
     </section>
 
     <!-- ROL Finance views -->

@@ -31,6 +31,7 @@ from receptionist_work import http_api as receptionist_work_api
 from scan_jobs import http_routes as scan_bridge_routes
 from agents import conversation_management
 from finance import add_expense_page
+from finance import eg_books_service
 from health import (
     claude_sdk_activity,
     claude_sdk_token_rate,
@@ -592,6 +593,19 @@ class GetRoutesMixin:
                 return self.serve_file(fp, ctype)
             self.send_error(404)
             return
+
+        if path == '/api/eg-finance/months':
+            try:
+                return self.json_response(eg_books_service.months())
+            except Exception as e:
+                return self.json_response({'years': [], 'error': str(e)})
+
+        if path == '/api/eg-finance/month':
+            month = (query.get('month', [''])[0] or '').strip()
+            try:
+                return self.json_response(eg_books_service.month(month))
+            except Exception as e:
+                return self.json_response({'expenses': [], 'transactions': [], 'error': str(e)})
 
         if path == '/api/rol-finance-recent-scans':
             try:
