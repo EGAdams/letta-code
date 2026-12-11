@@ -114,3 +114,40 @@ class GatewayAwareLedgerReader:
         since = float(task["updated_at"] if task["attempts"] else task["created_at"])
         return TaskObservation(id=task["task_id"], status="queued", attempts=task["attempts"], queued_at=since,
                                last_update=since, agent=task["agent"], lane=task["lane"])
+
+
+class AdwRunLedgerReader:
+    """Decorator: add the runs n8n started through the ADW bridge, and say when the bridge stops beating.
+
+    The bridge (agent_blocks adws/n8n_bridge) rewrites its ledger every 15 s with one task per ADW run:
+    running, succeeded or failed, its phase and its last progress. Those rows join the inner ledger's, so a
+    stalled or failed n8n-started run escalates like any other task. A ledger that stops being rewritten
+    means the bridge is down while runs may be mid-way, so a synthetic heartbeat task stands still from the
+    last write and climbs the same tiers a stalled task does. An unreadable ledger is a coverage gap, said
+    in coverage_reason; it never hides the inner ledger's tasks.
+    """
+
+    HEARTBEAT_ID = "n8n-adw-bridge:heartbeat"
+
+    def __init__(self, inner: ITaskLedgerReader, path: Path, stale_seconds: float = 60) -> None:
+        self._inner = inner
+        self._bridge = FileLedgerReader(path, stale_seconds)
+
+    def read(self, now: float) -> LedgerObservation:
+        observation = self._inner.read(now)
+        bridge = self._bridge.read(now)
+        if bridge.tasks is None:
+            return observation.model_copy(update={
+                "coverage_complete": False,
+                "coverage_reason": f"{observation.coverage_reason} n8n bridge runs are not visible: {bridge.error}."})
+        tasks = list(bridge.tasks)
+        if bridge.stale:
+            tasks.append(TaskObservation(
+                id=self.HEARTBEAT_ID, status="running", started_at=bridge.updated_at,
+                last_update=bridge.updated_at, last_progress_at=bridge.updated_at, agent="n8n-bridge",
+                operation="heartbeat", error="the n8n bridge has not rewritten its ledger since this time; "
+                                             "runs it started are not being followed"))
+        if observation.tasks is None:
+            return observation
+        known = {task.id for task in observation.tasks}
+        return observation.model_copy(update={"tasks": [*observation.tasks, *(t for t in tasks if t.id not in known)]})
