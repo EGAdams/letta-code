@@ -17,7 +17,8 @@ from pathlib import Path
 
 from monitoring import agent_bridge_poll, model_registry, worker_lanes, worker_supervisor
 from monitoring.supervisor_contracts import ITaskLedgerReader
-from monitoring.supervisor_sources import FileLedgerReader, GatewayAwareLedgerReader, PostOfficeLedgerReader
+from monitoring.supervisor_sources import (AdwRunLedgerReader, FileLedgerReader, GatewayAwareLedgerReader,
+                                           PostOfficeLedgerReader)
 from monitoring.supervisor_policy import (MAX_EVENTS, Thresholds, TaskEscalationState,
                                          evaluate_task, tier_for_age)
 from monitoring.task_timing import queue_age as _queue_age
@@ -166,6 +167,11 @@ def main() -> None:
     package = Path(os.environ.get("ADW_AGENT_BLOCKS_PACKAGE", "~/agent_blocks/lancedb_memory")).expanduser()
     reader = (FileLedgerReader(ledger) if os.environ.get("WORKER_ACTIVITY_SNAPSHOT")
               else PostOfficeLedgerReader(package))
+    # Runs n8n started through the ADW bridge, on a machine where the bridge is installed.
+    bridge_ledger = Path(os.environ.get("ADW_N8N_BRIDGE_LEDGER",
+                                        "~/.local/share/adw_n8n_bridge/runs_ledger.json")).expanduser()
+    if bridge_ledger.parent.is_dir():
+        reader = AdwRunLedgerReader(reader, bridge_ledger)
     token_file = Path(os.environ.get("BRIDGE_MONITOR_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
     watch = None
     if token_file.is_file() and not os.environ.get("ADW_SUPERVISOR_NO_GATEWAY"):
