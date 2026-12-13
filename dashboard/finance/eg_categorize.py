@@ -79,6 +79,7 @@ class CategoryChoice(BaseModel):
 
 
 class SetCategoryRequest(BaseModel):
+    org_id: int = Field(default=EG_ORG_ID, frozen=True)
     transaction_id: int = Field(gt=0)
     reporting_category: str = Field(min_length=1, max_length=200)
     vendor_key: str = Field(default="", max_length=80)
@@ -172,6 +173,8 @@ class EgCategorizer:
         raise ValueError(f"not one of EG's categories: {name}")
 
     def set_category(self, request: SetCategoryRequest) -> SetCategoryResult:
+        if request.org_id != self._org_id:
+            raise PermissionError("category write is for a different organization")
         vendor_key = request.vendor_key.strip()
         if vendor_key and not re.fullmatch(VENDOR_KEY, vendor_key):
             raise ValueError("a vendor key is lower-case letters, digits and underscores")

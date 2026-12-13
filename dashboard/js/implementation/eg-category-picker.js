@@ -38,6 +38,10 @@ const MSG_COLORS = {
 export function paintRow(tr, category) {
   tr.style.background = category.bg;
   tr.style.color = category.fg;
+  tr.querySelectorAll?.("td").forEach((cell) => {
+    cell.style.background = category.bg;
+    cell.style.color = category.fg;
+  });
   tr.dataset.category = category.name;
   tr.dataset.cls = category.cls;
   const cell = tr.querySelector?.(".eg-vt-category");

@@ -152,6 +152,24 @@ describe("EgFinanceController", () => {
     expect(view.innerHTML).toBe("");
   });
 
+  test("Verified Transactions uses the shared report presentation contract", async () => {
+    const { controller, view } = setup((url) =>
+      url.includes("month?") ? JANUARY : MONTHS,
+    );
+    await controller.open();
+    await controller.openMonth("2025-01");
+
+    const table = view.querySelector("#eg-verified-transactions");
+    expect(table.classList.contains("verified-transactions-table")).toBe(true);
+    expect(texts(table.querySelectorAll("th"))).toEqual([
+      "Description",
+      "Amount",
+      "Date",
+      "Category",
+    ]);
+    expect(table.querySelector("td.number").textContent).toBe("-$12.34");
+  });
+
   test("bank rows are grey Uncategorized rows until a category is set", async () => {
     const { controller, view } = setup((url) =>
       url.includes("month?") ? JANUARY : MONTHS,

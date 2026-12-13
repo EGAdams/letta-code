@@ -117,14 +117,16 @@ def build_vendor_book() -> RolFormatVendorBook:
     return RolFormatVendorBook(os.path.join(ROL_FINANCES_DIR, relative))
 
 
-def months() -> dict:
+def months(org_id=eg_books.EG_ORG_ID) -> dict:
     """GET /api/eg-finance/months: EG's years and months, with counts and totals."""
+    eg_books.validate_eg_org_id(org_id)
     return build_reader().months().model_dump()
 
 
-def month(month_key: str) -> dict:
+def month(month_key: str, org_id=eg_books.EG_ORG_ID) -> dict:
     """GET /api/eg-finance/month?month=YYYY-MM: that month's expenses and bank rows,
     each bank row painted by EG's categories and offered a vendor key."""
+    eg_books.validate_eg_org_id(org_id)
     detail = build_reader().month(month_key)
     taxonomy = build_taxonomy()
     book = build_vendor_book()
@@ -139,13 +141,15 @@ def month(month_key: str) -> dict:
     return detail.model_dump()
 
 
-def categories() -> dict:
+def categories(org_id=eg_books.EG_ORG_ID) -> dict:
     """GET /api/eg-finance/categories: the Set Category dialog's squares."""
+    eg_books.validate_eg_org_id(org_id)
     return {'categories': [c.model_dump() for c in eg_categorize.palette(build_taxonomy())]}
 
 
 def set_category(payload: dict) -> dict:
     """POST /api/eg-finance/set-category: file one bank row (and its expense) in EG's books."""
+    eg_books.validate_eg_org_id(payload.get('org_id', eg_books.EG_ORG_ID))
     request = eg_categorize.SetCategoryRequest.model_validate(payload)
     connect, database = _connector(autocommit=False)
     categorizer = eg_categorize.EgCategorizer(connect, database, build_taxonomy(), build_vendor_book())

@@ -95,6 +95,14 @@ def request(category="Food & Hospitality", key="panera_bread", txn=1239):
     return SetCategoryRequest(transaction_id=txn, reporting_category=category, vendor_key=key)
 
 
+def test_category_write_rejects_a_different_org_before_connecting():
+    cat = EgCategorizer(lambda: pytest.fail("connected"), "eg_adams_finance",
+                        FakeTaxonomy(), FakeVendorBook())
+    with pytest.raises(PermissionError):
+        cat.set_category(SetCategoryRequest(org_id=1, transaction_id=1239,
+                                            reporting_category="Personal"))
+
+
 def writes(conn):
     return [(sql, params) for sql, params in conn.log if sql.startswith("UPDATE")]
 

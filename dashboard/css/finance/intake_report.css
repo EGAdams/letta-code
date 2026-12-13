@@ -4,6 +4,7 @@
 
 @import url("./manual-entry.css?v=20261027cb");
 @import url("./mazda-mode.css?v=20260903");
+@import url("./verified_transactions.css?v=20261212");
 
 /* Left padding cut to 10px (from the vendor-default-ish 24px kept on the
    other 3 sides) -- this iframe sits right against .content's left edge, so

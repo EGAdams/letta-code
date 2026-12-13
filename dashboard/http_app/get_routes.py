@@ -596,20 +596,20 @@ class GetRoutesMixin:
 
         if path == '/api/eg-finance/months':
             try:
-                return self.json_response(eg_books_service.months())
+                return self.json_response(eg_books_service.months(query.get('org_id', [3])[0]))
             except Exception as e:
                 return self.json_response({'years': [], 'error': str(e)})
 
         if path == '/api/eg-finance/categories':
             try:
-                return self.json_response(eg_books_service.categories())
+                return self.json_response(eg_books_service.categories(query.get('org_id', [3])[0]))
             except Exception as e:
                 return self.json_response({'categories': [], 'error': str(e)})
 
         if path == '/api/eg-finance/month':
             month = (query.get('month', [''])[0] or '').strip()
             try:
-                return self.json_response(eg_books_service.month(month))
+                return self.json_response(eg_books_service.month(month, query.get('org_id', [3])[0]))
             except Exception as e:
                 return self.json_response({'expenses': [], 'transactions': [], 'error': str(e)})
 

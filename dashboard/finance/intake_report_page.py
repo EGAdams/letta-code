@@ -136,7 +136,7 @@ def transactions_table_html(rows, *, source_document_url='', empty_note=''):
         '<tr><td colspan="5" class="muted">%s</td></tr>' % _esc(empty_note))
     return ('  <div class="dialog-panel">\n'
             '  <h2>Verified Transactions</h2>\n'
-            '  <table id="verified-transactions"><thead><tr>'
+            '  <table id="verified-transactions" class="verified-transactions-table"><thead><tr>'
             '<th>Description</th><th class="number">Amount</th>'
             '<th class="vt-date">Date</th>'
             '<th>Category</th><th class="vt-actions">Actions</th>'

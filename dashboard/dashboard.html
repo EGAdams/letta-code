@@ -605,6 +605,7 @@
 
     <!-- EG Finances: EG Adams' own books (org 3). Filled by EgFinanceController; rows open EgCategoryPicker. -->
     <section id="eg-finance" class="view">
+      <link rel="stylesheet" href="/css/finance/verified_transactions.css?v=20261212">
       <style>
         #eg-finance .eg-finance-note { color: #6b7280; }
         #eg-finance .eg-finance-error { color: #b91c1c; font-weight: 700; }
@@ -651,7 +652,6 @@
         #eg-finance .eg-vt-card .muted { color:#6b7280; margin:0 0 10px; }
         #eg-finance #eg-verified-transactions td { border-bottom:1px solid rgba(255,255,255,.55); }
         #eg-finance #eg-verified-transactions tbody tr[title] { cursor:pointer; }
-        #eg-finance #eg-verified-transactions tbody tr[title]:hover { outline:2px solid #2563eb; outline-offset:-2px; }
         #eg-finance .eg-finance-expenses summary { cursor:pointer; font-weight:700; color:#172554; padding:6px 0; }
       </style>
       <div id="eg-finance-content"><p>Loading EG's books…</p></div>

@@ -120,3 +120,12 @@ def test_database_comes_from_org_books_and_an_unlisted_org_is_refused(tmp_path):
     assert eg_books.database_for_org(path, 3) == "eg_adams_finance"
     with pytest.raises(LookupError):
         eg_books.database_for_org(path, 1)
+
+
+def test_eg_category_reads_reject_rol_org():
+    with pytest.raises(PermissionError, match="scoped to org 3"):
+        eg_books.validate_eg_org_id(1)
+
+
+def test_eg_category_reads_accept_eg_org_and_string_form():
+    assert eg_books.validate_eg_org_id("3") == 3

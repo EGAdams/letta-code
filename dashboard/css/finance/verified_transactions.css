@@ -1,0 +1,10 @@
+/* Shared presentation contract for the ROL report and EG's own report view. */
+.verified-transactions-table { width: 100%; font-size: 0.85rem; }
+.verified-transactions-table th.number,
+.verified-transactions-table td.number { text-align: right; }
+.verified-transactions-table > tbody > tr > * { vertical-align: middle; }
+.verified-transactions-table tbody tr { cursor: pointer; }
+.verified-transactions-table tbody tr:hover { outline: 2px solid #2563eb; outline-offset: -2px; }
+@media (max-width: 820px) {
+  .verified-transactions-table { display: block; overflow-x: auto; white-space: nowrap; }
+}

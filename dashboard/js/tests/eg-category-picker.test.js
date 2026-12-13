@@ -184,6 +184,7 @@ describe("EgCategoryPicker", () => {
       },
     ]);
     expect(tr.style.background).toBe("#FCD5B4");
+    expect(tr.querySelector("td").style.background).toBe("#FCD5B4");
     expect(tr.querySelector(".eg-vt-category").textContent).toBe(
       "Food & Hospitality",
     );

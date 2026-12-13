@@ -29,7 +29,21 @@ from typing import Any, Callable, Optional, Protocol
 from pydantic import BaseModel
 
 EG_ORG_ID = 3
+ROL_ORG_ID = 1
 MONTH_KEY = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+
+def validate_eg_org_id(org_id: int | str | None = EG_ORG_ID) -> int:
+    """Fail closed when a caller tries to use EG's endpoints for another org."""
+    try:
+        value = int(org_id) if org_id is not None else EG_ORG_ID
+    except (TypeError, ValueError):
+        raise ValueError("org_id must be an integer")
+    if value != EG_ORG_ID:
+        raise PermissionError(
+            f"EG Finance is scoped to org {EG_ORG_ID}; org {value} belongs to another book"
+        )
+    return value
 
 
 class ICursor(Protocol):

@@ -315,7 +315,11 @@ export class EgFinanceController {
         ),
       );
     }
-    const table = this._el("table", null, "eg-finance-table eg-vt-table");
+    const table = this._el(
+      "table",
+      null,
+      "eg-finance-table eg-vt-table verified-transactions-table",
+    );
     table.id = "eg-verified-transactions";
     const head = this._el("tr");
     for (const [h, cls] of [
