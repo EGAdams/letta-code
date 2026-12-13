@@ -71,7 +71,8 @@ function close(): void {
 
 <style>
 .adwseq { margin: 6px 0; font-family: system-ui, sans-serif; }
-.adwseq-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; font-size: .9rem; }
+.adwseq-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; height: 23px; min-height: 23px; box-sizing: border-box;
+  margin-bottom: 6px; font-size: .9rem; line-height: 1.1; overflow: hidden; }
 .adwseq-stage { position: relative; }
 .adwseq-popup { position: absolute; left: 4%; right: 4%; top: calc(100% - 12px); z-index: 50;
   border: 1px solid #444; border-radius: 6px; background: #000; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); }

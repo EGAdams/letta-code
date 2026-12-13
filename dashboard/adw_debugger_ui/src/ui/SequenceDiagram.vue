@@ -96,7 +96,7 @@ function select(column: DiagramColumn): void {
 .sd-titles { display: flex; }
 .sd-titles-top { padding-top: 10px; padding-bottom: 6px; margin-top: -10px; background: #fff; }
 .sd-titles-top.sd-pinned { position: sticky; top: 0; z-index: 3; box-shadow: 0 3px 4px -3px rgba(0, 0, 0, .25); }
-.sd-box { flex: 1 1 0; min-width: 0; margin: 0 10px; padding: 6px 8px; border: 1px solid rgba(0, 0, 0, .28);
+.sd-box { flex: 1 1 0; min-width: 0; min-height: 0; margin: 0 10px; padding: 6px 8px; border: 1px solid rgba(0, 0, 0, .28);
   border-radius: 7px; display: flex; flex-direction: column; gap: 1px; align-items: center; cursor: pointer;
   font: inherit; text-align: center; overflow-wrap: anywhere; box-shadow: 2px 3px 5px rgba(0, 0, 0, .22);
   background-image: linear-gradient(to bottom, rgba(255, 255, 255, .42), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, .08)); }
