@@ -91,7 +91,9 @@ export class ReceptionistFailureAlert {
         agent: alert.agent,
         ids: [alert.id],
         title: alert.title || `${alert.name || alert.agent}: a task failed`,
-        text: alert.spoken || alert.error || "A task failed.",
+        text:
+          alert.diagnostics || alert.spoken || alert.error || "A task failed.",
+        speech: alert.speech,
         severity: alert.severity || "notice",
         outcome: alert.outcome || "",
         actionable: alert.actionable !== false,
@@ -103,6 +105,7 @@ export class ReceptionistFailureAlert {
         if (severityRank(item.severity) > severityRank(existing.severity)) {
           existing.title = item.title;
           existing.text = item.text;
+          existing.speech = item.speech || existing.speech;
           existing.severity = item.severity;
           existing.actionable = item.actionable;
         }
@@ -186,7 +189,10 @@ export class ReceptionistFailureAlert {
 
   _announce(alert) {
     try {
-      this._speech?.speak?.(`${alert.title}. ${alert.text}`, alert.agent);
+      this._speech?.speak?.(
+        alert.speech || `${alert.title}. ${alert.text}`,
+        alert.agent,
+      );
     } catch {
       // speech is a courtesy; the card is the record
     }

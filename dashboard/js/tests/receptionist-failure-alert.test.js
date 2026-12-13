@@ -87,6 +87,16 @@ describe("ReceptionistFailureAlert", () => {
     expect(t.notified.length).toBe(1);
   });
 
+  test("the voice uses short speech while the card and notification retain diagnostics", async () => {
+    const speech = "Task 20bf19 failed.";
+    const t = setup({ alerts: [{ ...PLAN, speech }], errors: [] });
+    await t.alert.poll();
+    await t.alert.poll();
+    expect(t.spoken).toEqual([[speech, "sydney"]]);
+    expect(t.cards()[0].children[1].textContent).toBe(PLAN.spoken);
+    expect(t.notified[0][1]).toBe(PLAN.spoken);
+  });
+
   test("the same task from two alert sources gets one card but both alerts remain acknowledgeable", async () => {
     const t = setup({
       ok: true,

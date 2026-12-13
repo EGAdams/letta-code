@@ -41,7 +41,19 @@ def test_unacknowledged_alerts_become_cards_read_with_the_worker_token(tmp_path)
     card = out['alerts'][0]
     assert card['title'] == 'Star Trek Bridge: a task is stuck in the queue (ESCALATED)'
     assert card['spoken'] == 'Print job t_1 has waited 20 min. Do not resend the print.'
+    assert card['speech'] == 'Bridge alert: a task is stuck in the queue.'
     assert 'secret' not in json.dumps(out)
+
+
+def test_spoken_request_mentions_human_input_only_when_required():
+    details = {'request_id': 'rq_123456789012345678901234', 'human_action': False}
+    alert = {'alert_id': 'al_3', 'kind': 'request_blocked', 'details': details,
+             'problem': 'Full diagnostics here', 'recommended_action': 'Detailed next step'}
+    assert GatewayAlertSource._card(alert)['speech'] == 'Request 123456 is blocked.'
+    details['human_action'] = True
+    card = GatewayAlertSource._card(alert)
+    assert card['speech'] == 'Request 123456 is blocked and needs your input.'
+    assert card['spoken'] == 'Full diagnostics here Detailed next step'
 
 
 def test_an_unreachable_gateway_is_reported_not_raised(tmp_path):

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,8 @@ class AdwTaskAlertSource:
         task_id = alert.get('task_id')
         if not isinstance(task_id, str) or not task_id:
             return None
+        match = re.fullmatch(r'(?:t_|adw-)?([0-9a-f]{6,24})', task_id)
+        subject = f'Task {match[1][:6]}' if match else 'An ADW task'
         failure = alert.get('failure') if isinstance(alert.get('failure'), dict) else None
         events = [e for e in alert.get('recent_events') or [] if isinstance(e, dict)]
         last_message = events[-1].get('message') if events else None
@@ -90,12 +93,14 @@ class AdwTaskAlertSource:
             card_id = f"adw-{task_id}-failed-{int(ended) if isinstance(ended, (int, float)) else 'unknown'}"
             return {'id': card_id, 'kind': 'task_failed', 'task_id': task_id, 'severity': 'urgent',
                     'title': f"ADW supervisor: task {task_id} {status} (URGENT)",
+                    'speech': f"{subject} {'timed out' if 'timeout' in status or status == 'timed_out' else 'failed'}.",
                     'spoken': str(failure.get('message') or last_message or f'Task {task_id} ended {status}.')}
 
         observation_error = alert.get('observation_error')
         if observation_error:
             return {'id': f"adw-{task_id}-unreadable", 'kind': 'task_unreadable', 'task_id': task_id,
                     'severity': 'notice', 'title': f"ADW supervisor: task {task_id} telemetry is unreadable",
+                    'speech': f'{subject} has unreadable status.',
                     'spoken': str(observation_error)}
 
         tier = str(alert.get('tier') or 'warn')
@@ -109,7 +114,8 @@ class AdwTaskAlertSource:
         # never asks a human or agent to do anything yet, so the dashboard must not offer to
         # dispatch a remediation agent against it.
         return {'id': f"adw-{task_id}-{tier}", 'kind': f'task_{tier}', 'task_id': task_id, 'severity': severity,
-                'title': title, 'spoken': str(last_message or f'Task {task_id} {what}.'), 'actionable': tier != 'warn'}
+                'title': title, 'speech': f'{subject} {what}.',
+                'spoken': str(last_message or f'Task {task_id} {what}.'), 'actionable': tier != 'warn'}
 
     def _cards(self) -> list[dict[str, Any]]:
         state = self._state()

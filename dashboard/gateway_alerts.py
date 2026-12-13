@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -119,9 +120,22 @@ class GatewayAlertSource:
     def _card(alert: dict) -> dict[str, Any]:
         what = KIND_TITLES.get(str(alert.get('kind')), 'something needs attention')
         severity = str(alert.get('severity') or 'notice')
+        details = alert.get('details') if isinstance(alert.get('details'), dict) else {}
+        subject = details.get('request_id') or alert.get('task_id') or ''
+        short_id = re.fullmatch(r'(rq|t)_([0-9a-f]{6,24})', str(subject))
+        speech = f'Bridge alert: {what}.'
+        if short_id:
+            label = 'Request' if short_id[1] == 'rq' else 'Task'
+            spoken_id = f'{label} {short_id[2][:6]}'
+            if details.get('human_action') is True:
+                speech = f'{spoken_id} is blocked and needs your input.'
+            elif alert.get('kind') in {'request_stalled', 'request_blocked'}:
+                condition = 'is stalled' if alert['kind'] == 'request_stalled' else 'is blocked'
+                speech = f'{spoken_id} {condition}.'
         return {'id': alert['alert_id'], 'task_id': alert.get('task_id'), 'kind': alert.get('kind'),
                 'severity': severity,
                 'title': f'Star Trek Bridge: {what}' + ('' if severity == 'notice' else f' ({severity.upper()})'),
+                'speech': speech,
                 'spoken': f"{alert.get('problem', '')} {alert.get('recommended_action', '')}".strip()}
 
     def acknowledge_alerts(self, ids: list[str] | None, timeout: float = 8,
