@@ -26,6 +26,7 @@ export class EdgeTtsSpeechSynthesizer extends BrowserSpeechSynthesizer {
    */
   constructor(win = globalThis, opts = {}) {
     super(win);
+    this._win = win;
     this._fetchFn = opts.fetchFn || win?.fetch?.bind(win) || null;
     this._audioFactory =
       opts.audioFactory ||
@@ -166,6 +167,19 @@ export class EdgeTtsSpeechSynthesizer extends BrowserSpeechSynthesizer {
       }
     };
     audio.onerror = audio.onended;
+    // Browser-local dashboard speech only. Read again for every clip.
+    let volume = 0.5;
+    try {
+      const value = Number(this._win?.localStorage?.getItem("dashboard.speechVolume"));
+      if (value > 0 && value <= 1) volume = value;
+    } catch {
+      // Storage can be blocked in private browsing.
+    }
+    try {
+      audio.volume = volume;
+    } catch {
+      // Keep alerts playable on devices that restrict volume changes.
+    }
     await audio.play();
     if (generation !== this._generation) return null;
     return "edge-tts";

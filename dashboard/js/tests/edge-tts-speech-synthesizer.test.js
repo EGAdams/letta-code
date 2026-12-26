@@ -404,3 +404,28 @@ describe("EdgeTtsSpeechSynthesizer", () => {
     expect(audio.paused).toBe(1);
   });
 });
+
+test("dashboard speech reads independent volume before each clip and rejects mute", async () => {
+  const levels = [];
+  let setting;
+  const win = {
+    localStorage: {
+      getItem(key) {
+        if (setting === "blocked") throw new Error("storage unavailable");
+        return key === "dashboard.speechVolume" ? setting : null;
+      },
+    },
+  };
+  const speech = new EdgeTtsSpeechSynthesizer(win, {
+    fetchFn: async () => okAudioResponse(),
+    audioFactory: () => ({
+      play() { levels.push(this.volume); },
+      pause() {},
+    }),
+  });
+  for (setting of [null, "0.35", "1", "0", "-1", "2", "bad", "blocked"]) {
+    await speech.speak("Alert").pending;
+  }
+  speech.cancel();
+  expect(levels).toEqual([0.5, 0.35, 1, 0.5, 0.5, 0.5, 0.5, 0.5]);
+});
