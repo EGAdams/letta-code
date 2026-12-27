@@ -40,7 +40,8 @@ class TestTheSourceRegistry:
 
     def test_every_source_parses(self):
         assert set(sources.MODEL_STAT_SOURCES) == {
-            'w11-codex', 'r46-codex', 'w11-claude', 'r46-claude', 'gemini'}
+            'w11-codex', 'r46-codex', 'dad-codex',
+            'w11-claude', 'r46-claude', 'gemini'}
 
     def test_a_kind_the_reader_cannot_handle_is_rejected_at_import(self):
         """The reason the Literal is there.
@@ -81,6 +82,19 @@ class TestTheSourceRegistry:
         assert by_key['r46-codex'].host == sources.R46_SSH_HOST
         assert by_key['w11-claude'].host is None
         assert by_key['r46-claude'].host == sources.R46_SSH_HOST
+
+    def test_dads_source_reads_the_codex_home_he_is_signed_in_to(self, monkeypatch):
+        """~/.codex on Dad's machine is logged out; the default directory
+        would show a permanent error card."""
+        calls = []
+        monkeypatch.setattr(reader, '_run_extractor',
+                            lambda py, host, **k: calls.append((py, host)) or {'error': 'x'})
+        src = sources.MODEL_STAT_SOURCES['dad-codex']
+        assert src.label == 'rgeraldorg codex'
+        reader._model_stats_uncached('dad-codex', src)
+        py, host = calls[0]
+        assert host == sources.DAD_SSH_HOST
+        assert py.startswith("CODEX_DIR = '.codex-bridge'\n")
 
     def test_the_registry_is_read_from_its_owner_not_through_server(self):
         """Round 12: GET /api/model-stats-sources imports this from

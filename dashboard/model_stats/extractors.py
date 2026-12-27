@@ -24,15 +24,16 @@ import sys
 _CODEX_EXTRACT_PY = r'''
 import json, os, time, urllib.request, urllib.error
 home = os.path.expanduser("~")
+CODEX_HOME = os.path.join(home, globals().get("CODEX_DIR", ".codex"))
 model = None
 try:
-    for line in open(os.path.join(home, ".codex", "config.toml")):
+    for line in open(os.path.join(CODEX_HOME, "config.toml")):
         s = line.strip()
         if s.startswith("model") and "=" in s and "reasoning" not in s and "provider" not in s:
             model = s.split("=", 1)[1].strip().strip("\"'"); break
 except Exception:
     pass
-AUTH = os.path.join(home, ".codex", "auth.json")
+AUTH = os.path.join(CODEX_HOME, "auth.json")
 def _usage(t):
     req = urllib.request.Request("https://chatgpt.com/backend-api/wham/usage",
         headers={"Authorization": "Bearer " + t["access_token"],
@@ -108,6 +109,11 @@ except Exception as e:
     out["error"] = str(e)[:140]
 print(json.dumps(out))
 '''
+
+def codex_extractor(codex_dir):
+    """The Codex extractor, aimed at one Codex home under the target's $HOME."""
+    return f'CODEX_DIR = {codex_dir!r}\n{_CODEX_EXTRACT_PY}'
+
 
 _CLAUDE_EXTRACT_PY = r'''
 import json, os, time, subprocess, urllib.request, urllib.error

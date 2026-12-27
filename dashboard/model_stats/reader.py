@@ -21,9 +21,9 @@ import time
 
 from model_stats.extractors import (
     _CLAUDE_EXTRACT_PY,
-    _CODEX_EXTRACT_PY,
     _GEMINI_FLASH_FILL_EXTRACT_PY,
     _run_extractor,
+    codex_extractor,
 )
 from model_stats.last_good import (
     _restore_model_stats_last_good,
@@ -155,7 +155,7 @@ def _model_stats_uncached(source_key, src):
            'windows': [], 'status': 'up', 'detail': ''}
 
     if src.kind == 'codex':
-        d = _run_extractor(_CODEX_EXTRACT_PY, src.host, timeout=35)
+        d = _run_extractor(codex_extractor(src.codex_dir), src.host, timeout=35)
         out['model'] = d.get('model')
         out['as_of'] = d.get('as_of')
         u = d.get('usage') or {}

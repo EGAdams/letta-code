@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # W11 = this box (local); R46 = mom's machine (rosemary46) over SSH.
 # Re-exported here under its historical name; the address itself lives in
 # hosts.py, because the PC Monitor polls the same box.
-from hosts import R46_SSH_HOST
+from hosts import DAD_SSH_HOST, R46_SSH_HOST
 
 
 class ModelStatSource(BaseModel):
@@ -42,12 +42,18 @@ class ModelStatSource(BaseModel):
     kind: Literal['codex', 'claude', 'gemini']
     #: None means "this box"; anything else is an ssh destination.
     host: Optional[str] = None
+    #: Codex only: the directory under $HOME holding that account's auth.json.
+    codex_dir: str = Field(default='.codex', min_length=1)
 
 
 MODEL_STAT_SOURCES: dict[str, ModelStatSource] = {
     key: ModelStatSource(**cfg) for key, cfg in {
         'w11-codex':  {'label': 'eg1972 codex',     'kind': 'codex',  'host': None},
         'r46-codex':  {'label': 'rbarnesrol codex', 'kind': 'codex',  'host': R46_SSH_HOST},
+        # Dad's login lives in the Agent Bridge worker's own Codex home; the
+        # default ~/.codex on that machine is logged out.
+        'dad-codex':  {'label': 'rgeraldorg codex', 'kind': 'codex',  'host': DAD_SSH_HOST,
+                       'codex_dir': '.codex-bridge'},
         'w11-claude': {'label': 'eg1972 claude',    'kind': 'claude', 'host': None},
         'r46-claude': {'label': 'rbarnesrol claude','kind': 'claude', 'host': R46_SSH_HOST},
         # 2026-08-16: replaced Antigravity CLI monitoring with the Gemini API key

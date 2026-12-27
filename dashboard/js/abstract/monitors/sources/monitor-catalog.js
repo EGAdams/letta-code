@@ -150,6 +150,7 @@ export const MONITOR_CATALOG = Object.freeze([
   quota("w11-codex", "eg1972 codex"),
   quota("r46-claude", "rbarnesrol claude"),
   quota("r46-codex", "rbarnesrol codex"),
+  quota("dad-codex", "rgeraldorg codex"),
   quota("gemini", "Gemini Flash"),
   {
     key: "chatgpt",
