@@ -168,6 +168,11 @@ export function renderAssignForm(card) {
 </form>`;
 }
 
+export function renderOtherBlocked(rows = []) {
+  if (!rows.length) return "<p>None.</p>";
+  return `<ul>${rows.map(renderBlocker).join("")}</ul>`;
+}
+
 export function renderAssignments(rows = []) {
   if (!rows.length) return "<p>Nothing has been assigned from this tab.</p>";
   return `<ul>${rows

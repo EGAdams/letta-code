@@ -12,6 +12,7 @@ import {
   renderAssignments,
   renderBody,
   renderHeader,
+  renderOtherBlocked,
   renderSources,
   renderSummary,
 } from "../abstract/agent-progress-render.js";
@@ -68,6 +69,7 @@ export function createAgentProgress({
             : "";
           part("sources").textContent =
             `Agent Progress could not be refreshed: ${error.message}.${last}`;
+          this.markUnknown();
         }
       })().finally(() => {
         this.inflight = null;
@@ -81,6 +83,8 @@ export function createAgentProgress({
       part("summary").innerHTML = renderSummary(board.summary);
       part("sources").innerHTML = renderSources(board);
       part("assignments").innerHTML = renderAssignments(board.assignments);
+      part("other-count").textContent = String(board.other_blocked.length);
+      part("other").innerHTML = renderOtherBlocked(board.other_blocked);
       board.agents.forEach((card, index) => {
         const nodes = cards.get(card.name) || this.create(card);
         const openKeys = new Set(
@@ -101,8 +105,26 @@ export function createAgentProgress({
         }
         nodes.root.style.order = String(index);
       });
+      const listed = new Set(board.agents.map((a) => a.name));
+      for (const [name, nodes] of cards) {
+        if (listed.has(name)) continue;
+        nodes.root.remove();
+        cards.delete(name);
+      }
       this.applyFilters();
       this.fillMachines(board.agents);
+    },
+
+    // Nothing old may stay green: until a refresh succeeds, states are unknown.
+    markUnknown() {
+      part("summary").innerHTML = renderSummary({});
+      for (const nodes of cards.values()) {
+        nodes.header.innerHTML = renderHeader({
+          ...nodes.card,
+          status: "unknown",
+          color: "gray",
+        });
+      }
     },
 
     create(card) {
@@ -151,8 +173,8 @@ export function createAgentProgress({
           return;
         }
         if (!reply.lines.length) return;
-        nodes.after = reply.lines[reply.lines.length - 1].at;
-        nodes.lines = [...nodes.lines, ...reply.lines].slice(-CONSOLE_KEEP);
+        nodes.after = Math.max(nodes.after, reply.lines.at(-1).at);
+        nodes.lines = mergeLines(nodes.lines, reply.lines).slice(-CONSOLE_KEEP);
         const top = nodes.pre.scrollTop;
         nodes.pre.textContent = consoleText(nodes.lines);
         nodes.pre.scrollTop = nodes.follow.checked ? nodes.pre.scrollHeight : top;
@@ -228,6 +250,16 @@ export function createAgentProgress({
   });
 
   return AP;
+}
+
+export function mergeLines(old, fresh) {
+  const byKey = new Map(
+    [...old, ...fresh].map((l) => [
+      `${l.at}|${l.task_id}|${l.phase}|${l.message}`,
+      l,
+    ]),
+  );
+  return [...byKey.values()].sort((a, b) => a.at - b.at);
 }
 
 function isEnded(state) {

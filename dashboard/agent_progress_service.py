@@ -116,8 +116,9 @@ class AgentProgressService:
             return {'ok': False, 'error': f'{request.agent} may not work in "{request.workspace}".'}
         if request.operation == 'implement' and request.workspace not in agent.get('write_workspaces', []):
             return {'ok': False, 'error': f'{request.agent} may not change files in "{request.workspace}".'}
-        workers = self._gateway.read('workers').get('value')
-        if workers is None:
+        seen = self._gateway.read('workers')
+        workers = seen.get('value')
+        if workers is None or seen.get('stale'):
             return {'ok': False, 'error': 'Worker check-ins cannot be read, so availability is unknown.'}
         heartbeat = board_builder.heartbeat_of(board_builder.machine_of(request.agent, self._machines()), workers)
         if heartbeat is None or self._clock() - heartbeat > board_builder.WORKER_QUIET_SECONDS:

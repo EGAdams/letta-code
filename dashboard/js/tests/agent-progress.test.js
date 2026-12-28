@@ -6,7 +6,11 @@ import {
   renderBody,
   renderSummary,
 } from "../abstract/agent-progress-render.js";
-import { createAgentProgress, newFormKey } from "../boot/agent-progress.js";
+import {
+  createAgentProgress,
+  mergeLines,
+  newFormKey,
+} from "../boot/agent-progress.js";
 
 const card = (changes = {}) => ({
   name: "codex",
@@ -85,6 +89,13 @@ describe("agent progress rendering", () => {
     expect(cardMatches(card(), { machine: "BATI" })).toBe(false);
     expect(cardMatches(card(), { status: "attention" })).toBe(false);
     expect(cardMatches(card(), { status: "running", text: "t_a" })).toBe(true);
+  });
+
+  test("repeated console lines are dropped and late ones sorted in", () => {
+    const line = (at) => ({ at, task_id: "t", phase: "tool", message: "m" });
+    expect(mergeLines([line(2)], [line(1), line(2)]).map((l) => l.at)).toEqual([
+      1, 2,
+    ]);
   });
 
   test("form keys are long enough for the server", () => {

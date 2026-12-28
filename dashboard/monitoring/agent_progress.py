@@ -30,17 +30,26 @@ NOT_AGENTS = {'request-supervisor', 'claude-code', 'toyota-bridge', 'sydney-brid
               'dad-chatgpt-bridge', 'post-office'}
 #: Their work touches mail, notes or another person's computer: step text stays off this page.
 PRIVATE_AGENTS = {'dad-codex', 'dad-email', 'dad-notes', 'dad-computer', 'cashy-dad', 'shiori', 'yolanda',
-                  'notes', 'chatgpt-relay', 'android-photos'}
+                  'notes', 'chatgpt-relay', 'android-photos', 'cashy', 'cashy-r46', 'statement-specialist'}
 ENDED = {'succeeded', 'failed', 'cancelled', 'completed'}
+#: Phases that only say where a task is. Any other phase carries what the agent did.
+LIFECYCLE = {'sent', 'queued', 'claimed', 'executing', 'running', 'executed', 'succeeded', 'failed', 'replied',
+             'cancelled', 'timed_out', 'retried', 'woken', 'completed'}
+CONSOLE_OVERLAP_SECONDS = 90   # events can be recorded late; the page drops the repeats
 
-SECRETS = [
-    (re.compile(r'(?i)\b(bearer|token|password|passphrase|secret|api[_-]?key|authorization)\b(\s*[:=]\s*|\s+)\S+'),
-     r'\1\2[redacted]'),
-    (re.compile(r'\b(sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{10,}'), '[redacted]'),
+#: A line that may carry a credential is withheld whole: cutting out "the secret part" misses some.
+CREDENTIAL = re.compile(
+    r'(?i)bearer\s+\S{6,}'
+    r'|(token|passwd|password|passphrase|secret|api[_-]?key|authorization|cookie)[\w-]*["\']?\s*[:=]\s*\S'
+    r'|\b(sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{10,}'
+    r'|-----BEGIN [A-Z ]*PRIVATE KEY')
+WITHHELD = '[line withheld: it may contain a credential]'
+MASKS = [
     (re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+'), '[email]'),
     (re.compile(r'\b(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{32,}\b'),
      '[redacted]'),
-    (re.compile(r'\b\d{9,19}\b'), '[number]'),   # account and card numbers
+    (re.compile(r'\b\d{9,19}\b|\b\d{4}(?:[ -]\d{4}){2,3}(?:[ -]\d{1,4})?\b|\b\d{4}[ -]\d{6}[ -]\d{5}\b'),
+     '[number]'),   # account and card numbers
 ]
 
 ERROR_CLASSES = [
@@ -54,7 +63,9 @@ ERROR_CLASSES = [
 
 def redact(text: Any, limit: int = 300) -> str:
     out = str(text or '')
-    for pattern, replacement in SECRETS:
+    if CREDENTIAL.search(out):
+        return WITHHELD
+    for pattern, replacement in MASKS:
         out = pattern.sub(replacement, out)
     return out if len(out) <= limit else out[:limit - 1] + '…'
 
@@ -155,14 +166,15 @@ def _request_brief(request: dict) -> dict:
             'phase': request.get('phase'), 'blocked_on': redact(request.get('blocked_on')),
             'blocked_owner': request.get('blocked_owner') or request.get('responsible') or '',
             'next_action': redact(request.get('next_action')), 'since_progress': request.get('since_progress') or '',
-            'recovery_attempts': len(request.get('recovery_attempts') or []),
+            'recovery_attempts': request.get('recovery_attempts') or 0,   # the gateway sends a count
             'checklist': {'met': met, 'total': len(deliverables)} if deliverables else None}
 
 
 def _task_card(task: dict, row: dict | None, request: dict | None, tier: str, private: bool, now: float) -> dict:
     events = (row or {}).get('events') or []
-    steps = [e for e in events if e.get('phase') in ('progress', 'executing', 'executed', 'claimed')]
-    last = steps[-1] if steps else None
+    steps = [e for e in events if e.get('phase') not in LIFECYCLE]
+    moves = steps or [e for e in events if e.get('phase') in ('claimed', 'executing', 'executed')]
+    last = moves[-1] if moves else None
     started = epoch(task.get('claimed_at')) or epoch((row or {}).get('started_at'))
     step = ''
     if last:
@@ -176,6 +188,10 @@ def _task_card(task: dict, row: dict | None, request: dict | None, tier: str, pr
         'stall_tier': tier, 'request': _request_brief(request) if request else None,
         'adw_ids': adw_ids(*[e.get('message', '') for e in events]),
     }
+
+
+def failed_at(failure: dict) -> float | None:
+    return epoch(failure.get('failed_at')) or epoch(failure.get('created_at'))
 
 
 def _history(name: str, rows: list, failures: list, live: set, queue_complete: bool) -> list[dict]:
@@ -196,11 +212,13 @@ def _history(name: str, rows: list, failures: list, live: set, queue_complete: b
         if failure.get('agent') != name or failure.get('task_id') in live:
             continue
         history[failure['task_id']] = {'task_id': failure['task_id'], 'state': 'failed',
-                                       'at': epoch(failure.get('created_at')), 'error': redact(failure.get('error')),
+                                       'at': failed_at(failure), 'error': redact(failure.get('error')),
                                        'adw_ids': adw_ids(failure.get('error'))}
     ordered = sorted(history.values(), key=lambda h: h['at'] or 0, reverse=True)[:HISTORY_ROWS]
     for item in ordered:
         item['error_class'] = classify_error(item['error']) if item['state'] == 'failed' else ''
+        if name in PRIVATE_AGENTS and item['error']:
+            item['error'] = 'details hidden (private work)'
     return ordered
 
 
@@ -221,7 +239,7 @@ def _status(agent: dict, tasks: list, queue_known: bool, heartbeat: float | None
         note = '' if reachable or not workers_known else ' The worker has not checked in.'
         return 'queued', 'yellow', 'Waiting to start.' + note
     if not agent['on_bridge']:
-        return 'unknown', 'gray', 'Not reachable through the Bridge; no live execution data here.'
+        return 'unknown', 'gray', 'The dashboard\'s Bridge access does not list it, so its availability is not known.'
     if not workers_known:
         return 'unknown', 'gray', 'Worker check-ins could not be read.'
     if not reachable:
@@ -239,7 +257,7 @@ def build_board(inputs: Inputs, now: float) -> dict:
     live_tasks = queue['tasks'] if queue else []
     live_ids = {t['task_id'] for t in live_tasks}
     workers = inputs.workers.get('value') or []
-    workers_known = inputs.workers.get('value') is not None
+    workers_known = inputs.workers.get('value') is not None and not inputs.workers.get('stale')
     requests = (inputs.requests.get('value') or {}).get('rows') or []
     links = _request_links(requests)
     failures = inputs.failures.get('value') or []
@@ -305,27 +323,30 @@ def build_board(inputs: Inputs, now: float) -> dict:
                       if (r.get('blocked_owner') or r.get('responsible') or '') not in {c['name'] for c in cards}]
     return {'ok': True, 'generated_at': now, 'summary': summary, 'sources': sources, 'agents': cards,
             'requests_complete': bool((inputs.requests.get('value') or {}).get('complete')),
-            'other_blocked_count': len(waiting_people)}
+            'other_blocked': waiting_people}
 
 
 def console(inputs_ledger: list | None, failures: list, agent: str, after: float = 0.0) -> dict:
     """This agent's recorded events newer than `after`, oldest first, bounded."""
     private = agent in PRIVATE_AGENTS
+    since = after - CONSOLE_OVERLAP_SECONDS if after else 0.0
     lines = []
     for row in inputs_ledger or []:
         if row.get('agent') != agent:
             continue
         for event in row.get('events') or []:
             at = epoch(event.get('timestamp'))
-            if at is None or at <= after:
+            if at is None or at <= since:
                 continue
+            phase = event.get('phase')
             message = redact(event.get('message'), 400)
-            if private and event.get('phase') == 'progress':
+            if private and phase not in LIFECYCLE:
                 message = 'step recorded (details hidden: private work)'
-            lines.append({'at': at, 'task_id': row.get('id'), 'phase': event.get('phase'), 'message': message})
+            lines.append({'at': at, 'task_id': row.get('id'), 'phase': phase, 'message': message})
+    # Failures arrive through a slower cache, so they are sent every time.
     for failure in failures:
-        at = epoch(failure.get('created_at'))
-        if failure.get('agent') == agent and at is not None and at > after:
+        at = failed_at(failure)
+        if failure.get('agent') == agent and at is not None:
             message = 'failed (details hidden: private work)' if private else redact(failure.get('error'), 400)
             lines.append({'at': at, 'task_id': failure.get('task_id'), 'phase': 'failed', 'message': message})
     lines.sort(key=lambda line: line['at'])

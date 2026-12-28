@@ -105,10 +105,17 @@ def test_stall_comes_from_the_supervisor_or_a_silent_worker():
 
 def test_blocked_request_flags_the_owner_without_calling_the_agent_blocked():
     request = {'request_id': 'rq_1', 'title': 'T', 'phase': 'blocked', 'blocked_owner': 'codex',
-               'child_tasks': [], 'deliverables': [{'status': 'met'}, {'status': 'missing'}]}
+               'child_tasks': [], 'recovery_attempts': 2, 'deliverables': [{'status': 'met'}, {'status': 'missing'}]}
     codex = cards(ap.build_board(inputs(open_requests=[request]), NOW))['codex']
     assert codex['status'] == 'idle' and codex['attention'] and codex['blocker_count'] == 1
+    assert codex['blockers'][0]['recovery_attempts'] == 2
     assert codex['blockers'][0]['checklist'] == {'met': 1, 'total': 2}
+
+
+def test_blockers_owned_by_nobody_listed_are_still_shown():
+    request = {'request_id': 'rq_2', 'title': 'T', 'phase': 'blocked', 'blocked_owner': 'EG', 'child_tasks': []}
+    board = ap.build_board(inputs(open_requests=[request]), NOW)
+    assert [r['request_id'] for r in board['other_blocked']] == ['rq_2']
 
 
 def test_progress_is_the_request_checklist_and_never_a_task_percentage():
@@ -129,7 +136,7 @@ def test_console_is_ordered_incremental_bounded_and_redacted():
     lines = ap.console(rows, [], 'codex')['lines']
     assert [line['phase'] for line in lines] == ['claimed', 'progress']
     assert not any(leak in lines[1]['message'] for leak in ('abc123', 'x@y.com', '123456789012'))
-    assert ap.console(rows, [], 'codex', lines[-1]['at'])['lines'] == []
+    assert ap.console(rows, [], 'codex', lines[-1]['at'] + ap.CONSOLE_OVERLAP_SECONDS)['lines'] == []
     many = [{'id': 't', 'agent': 'codex', 'events': [event(i % 60, 'progress', 'm') for i in range(500)]}]
     assert len(ap.console(many, [], 'codex')['lines']) == ap.CONSOLE_LINES
 
@@ -139,6 +146,40 @@ def test_private_agents_show_no_step_text():
     assert 'Bob' not in ap.console(rows, [], 'dad-codex')['lines'][0]['message']
     board = ap.build_board(inputs([task('t_a', 'dad-codex')], rows=rows), NOW)
     assert 'Bob' not in json.dumps(board)
+
+
+@pytest.mark.parametrize('phase', ['tool', 'tool_error', 'session', 'error', 'progress'])
+def test_every_step_phase_is_hidden_for_private_agents(phase):
+    rows = [{'id': 't_a', 'agent': 'dad-codex', 'status': 'failed', 'error': 'Bob lab result',
+             'events': [event(1, phase, "search 'Bob' Mail")]}]
+    assert 'Bob' not in json.dumps(ap.console(rows, [], 'dad-codex'))
+    assert 'Bob' not in json.dumps(ap.build_board(inputs([task('t_a', 'dad-codex')], rows=rows), NOW))
+    assert 'Bob' not in json.dumps(ap.build_board(inputs(rows=rows), NOW))
+
+
+@pytest.mark.parametrize('text', [
+    'Authorization: Bearer abcdefgh1234', 'access_token=zzz999', 'CLIENT_SECRET=zzz999', 'DB_PASSWORD: zzz999',
+    '{"password": "zzz999"}', 'card 4111 1111 1111 1111', 'card 3782-822463-10005'])
+def test_credentials_and_card_numbers_never_pass(text):
+    out = ap.redact(text)
+    assert not any(leak in out for leak in ('abcdefgh1234', 'zzz999', '1111', '822463'))
+
+
+def test_ordinary_lines_with_dates_stay_readable():
+    assert ap.redact('ran 2026-12-26 14:22 ok') == 'ran 2026-12-26 14:22 ok'
+
+
+def test_stale_check_ins_never_turn_agents_offline_or_stalled():
+    board = ap.build_board(inputs([task('t_a', 'dad-codex')], workers=src(WORKERS, True, 'x')), NOW)
+    assert cards(board)['dad-codex']['status'] == 'running'
+    assert cards(board)['codex']['status'] == 'unknown'
+
+
+def test_failures_are_dated_when_they_failed():
+    failure = {'agent': 'codex', 'task_id': 't_f', 'created_at': 10, 'failed_at': 500, 'error': 'boom'}
+    board = ap.build_board(inputs(failures=src([failure])), NOW)
+    assert cards(board)['codex']['history'][0]['at'] == 500
+    assert ap.console([], [failure], 'codex', 400.0)['lines'][0]['at'] == 500
 
 
 def test_a_failed_read_keeps_the_last_good_value_marked_stale():
