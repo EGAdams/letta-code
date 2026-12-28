@@ -141,7 +141,9 @@ class AdwRunLedgerReader:
                 "coverage_complete": False,
                 "coverage_reason": f"{observation.coverage_reason} n8n bridge runs are not visible: {bridge.error}."})
         tasks = list(bridge.tasks)
-        if bridge.stale:
+        # Silence only. `now` was taken before the slower readers ran, so a ledger rewritten since then
+        # has an mtime ahead of it: that is a live bridge, not a skewed one.
+        if now - bridge.updated_at > self._bridge.stale_seconds:
             tasks.append(TaskObservation(
                 id=self.HEARTBEAT_ID, status="running", started_at=bridge.updated_at,
                 last_update=bridge.updated_at, last_progress_at=bridge.updated_at, agent="n8n-bridge",

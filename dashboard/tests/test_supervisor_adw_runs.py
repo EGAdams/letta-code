@@ -54,3 +54,14 @@ def test_a_missing_bridge_ledger_is_a_coverage_gap_not_lost_tasks(tmp_path):
     seen = AdwRunLedgerReader(Inner(), tmp_path / 'absent.json').read(1000.0)
     assert [t.id for t in seen.tasks] == ['po-1']
     assert seen.coverage_complete is False and 'n8n bridge runs are not visible' in seen.coverage_reason
+
+
+def test_a_ledger_rewritten_during_the_cycle_is_a_live_bridge(tmp_path):
+    """The exact false alarm of 2026-12-28: the post office read took over 5 s, the bridge beat meanwhile."""
+    running = {**RUN, 'status': 'running', 'last_update': 1012.0, 'last_progress_at': 1012.0, 'completed_at': None,
+               'error': None}
+    reader = AdwRunLedgerReader(Inner(), _ledger(tmp_path, [running], 1012.0))
+    snapshot = sup.run_cycle(ledger_path=tmp_path / 'unused.json', state_path=tmp_path / 'state.json',
+                             thresholds=Thresholds(), now=1000.0, reader=reader)
+    assert AdwRunLedgerReader.HEARTBEAT_ID not in snapshot['tasks']
+    assert snapshot['unknown_task_ids'] == [] and snapshot['ok'] is True

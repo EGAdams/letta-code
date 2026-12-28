@@ -5,6 +5,8 @@ import math
 import re
 from datetime import datetime
 
+CYCLE_SKEW_SECONDS = 60
+
 
 def epoch(value: object) -> float | None:
     if isinstance(value, bool) or value is None:
@@ -51,4 +53,5 @@ def idle_age(task: dict, now: float) -> float | None:
     # A runtime heartbeat proves liveness, not useful progress. Worker rows'
     # last_update is the last recorded task event (including tool progress).
     stamp = epoch(task.get("last_progress_at") or task.get("last_update") or task.get("started_at"))
-    return now - stamp if stamp is not None and stamp <= now else None
+    # `now` is taken before the ledgers are read, so progress written during the read is slightly ahead.
+    return max(0.0, now - stamp) if stamp is not None and stamp <= now + CYCLE_SKEW_SECONDS else None
