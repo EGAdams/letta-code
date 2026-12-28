@@ -411,7 +411,7 @@
 
     <section id="agent-progress" class="view">
       <h2>Agent Progress</h2>
-      <p class="srv-note">What every agent is doing, from the Bridge queue, its requests and this machine&rsquo;s execution events. Refreshes every 5 s while open. &ldquo;Unknown&rdquo; means a source did not answer.</p>
+      <p class="srv-note">What every agent is doing, from the Bridge queue, its requests and this machine&rsquo;s execution events. Refreshes every 5 s while open. &ldquo;Ready&rdquo; means it can take work, not that it is idle. &ldquo;Unknown&rdquo; means a source did not answer.</p>
       <div data-ap="summary" class="ap-summary"></div>
       <div data-ap="sources">Checking&hellip;</div>
       <div class="ap-filters">
@@ -419,7 +419,8 @@
         <select data-ap="status" aria-label="Status">
           <option value="">All statuses</option><option value="attention">Needs attention</option>
           <option value="running">Running</option><option value="queued">Queued</option><option value="stalled">Stalled</option>
-          <option value="idle">Idle</option><option value="offline">Offline</option><option value="unknown">Unknown</option>
+          <option value="ready">Ready</option><option value="idle">Idle</option><option value="offline">Offline</option>
+          <option value="restricted">Reserved for Dad</option><option value="unknown">Unknown</option>
         </select>
         <input data-ap="text" type="search" placeholder="Agent, task or request" aria-label="Search agents and assignments">
       </div>

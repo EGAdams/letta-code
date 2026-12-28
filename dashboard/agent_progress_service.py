@@ -18,8 +18,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from monitoring import agent_availability
 from monitoring import agent_progress as board_builder
 from monitoring import agent_progress_sources as sources
+from monitoring import task_truth
 from monitoring import worker_activity
 
 STATE_PATH = Path(os.path.expanduser('~/.cache/agent_bridge/agent_progress_assignments.json'))
@@ -56,7 +58,7 @@ class AgentProgressService:
                  state_path: Path = STATE_PATH, clock=time.time,
                  ledger=worker_activity._snapshot, supervisor=worker_activity._escalation,
                  local_agents=sources.local_registry, machines=sources.machine_registry,
-                 opener=urllib.request.urlopen):
+                 opener=urllib.request.urlopen, availability=lambda _cards: {}):
         self._gateway = gateway
         self._reader = reader
         self._state_path = state_path
@@ -66,16 +68,19 @@ class AgentProgressService:
         self._local_agents = local_agents
         self._machines = machines
         self._opener = opener
+        self._availability = availability
         self._lock = threading.Lock()
 
     def _rows(self) -> list | None:
         rows, _error, _at, stale = self._ledger()
-        return None if rows is None or stale else rows
+        return None if rows is None or stale else task_truth.reconcile(rows, self._gateway.read)
 
     def _inputs(self) -> board_builder.Inputs:
+        local = self._local_agents()
         read = {name: self._gateway.read(name) for name in sources.GATEWAY_SOURCES}
         return board_builder.Inputs(ledger=self._rows(), supervisor=self._supervisor(),
-                                    local_agents=self._local_agents(), machines=self._machines(), **read)
+                                    local_agents=local, machines=self._machines(),
+                                    availability=self._availability(local), **read)
 
     def board(self) -> dict:
         board = board_builder.build_board(self._inputs(), self._clock())
@@ -166,7 +171,7 @@ class AgentProgressService:
         with self._lock:
             rows = self._load()
             for row in rows[-10:]:
-                if row['state'] in board_builder.ENDED:
+                if row['state'] in task_truth.FINISHED:
                     continue
                 try:
                     row['state'] = self._reader.get(f"/tasks/{row['task_id']}", 'client_token')['state']
@@ -183,6 +188,6 @@ def service() -> AgentProgressService:
     """The composition root: the one place that names this host's concretes."""
     global _service
     if _service is None:
-        reader = sources.GatewayReader()
-        _service = AgentProgressService(sources.CachedGatewaySources(reader), reader)
+        _service = AgentProgressService(sources.shared(), sources.GatewayReader(),
+                                        availability=agent_availability.checker(sources.AGENT_BLOCKS))
     return _service

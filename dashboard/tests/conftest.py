@@ -100,3 +100,5 @@ def _no_gateway_request_supervision(monkeypatch):
     from monitoring import worker_activity
     monkeypatch.setattr(worker_activity, '_requests_cache',
                         {'at': float('inf'), 'value': {'available': False, 'reason': 'test: gateway not asked'}})
+    monkeypatch.setattr(worker_activity, '_bridge_source',
+                        lambda name: {'value': None, 'fetched_at': None, 'stale': True, 'error': 'test: not asked'})

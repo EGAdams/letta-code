@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any
+
+from monitoring.agent_availability import Availability
+from monitoring.request_privacy import PRIVATE_AGENTS
+from monitoring.task_truth import FINISHED, epoch
 
 WORKER_QUIET_SECONDS = 120
 CONSOLE_LINES = 100
@@ -28,10 +31,6 @@ EXTRA_MACHINE_AGENTS = {'r46-terminal': 'rosemary46'}
 #: Registry entries that are clients or plumbing, not agents that run assignments.
 NOT_AGENTS = {'request-supervisor', 'claude-code', 'toyota-bridge', 'sydney-bridge', 'chatgpt-bridge',
               'dad-chatgpt-bridge', 'post-office'}
-#: Their work touches mail, notes or another person's computer: step text stays off this page.
-PRIVATE_AGENTS = {'dad-codex', 'dad-email', 'dad-notes', 'dad-computer', 'cashy-dad', 'shiori', 'yolanda',
-                  'notes', 'chatgpt-relay', 'android-photos', 'cashy', 'cashy-r46', 'statement-specialist'}
-ENDED = {'succeeded', 'failed', 'cancelled', 'completed'}
 #: Phases that only say where a task is. Any other phase carries what the agent did.
 LIFECYCLE = {'sent', 'queued', 'claimed', 'executing', 'running', 'executed', 'succeeded', 'failed', 'replied',
              'cancelled', 'timed_out', 'retried', 'woken', 'completed'}
@@ -89,16 +88,6 @@ def adw_ids(*texts: str) -> list[str]:
     return found
 
 
-def epoch(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
-    try:
-        parsed = datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
-
-
 @dataclass
 class Inputs:
     """Each gateway field is CachedGatewaySources.read()'s shape."""
@@ -108,10 +97,11 @@ class Inputs:
     requests: dict
     alerts: dict
     failures: dict
-    ledger: list | None = None            # this machine's Worker Activity rows
+    ledger: list | None = None            # Worker Activity's rows, already checked by task_truth
     supervisor: dict = field(default_factory=dict)   # the ADW supervisor's published state
     local_agents: list = field(default_factory=list)
     machines: dict = field(default_factory=dict)
+    availability: dict = field(default_factory=dict)   # name -> agent_availability.Availability
 
 
 def machine_of(name: str, machines: dict) -> str:
@@ -197,18 +187,13 @@ def failed_at(failure: dict) -> float | None:
     return epoch(failure.get('failed_at')) or epoch(failure.get('created_at'))
 
 
-def _history(name: str, rows: list, failures: list, live: set, queue_complete: bool) -> list[dict]:
+def _history(name: str, rows: list, failures: list, live: set) -> list[dict]:
     history: dict[str, dict] = {}
     for row in rows:
         task_id, status = row.get('id'), row.get('status')
-        if task_id in live:
+        if task_id in live or status not in FINISHED:
             continue
         error = str(row.get('error') or '')
-        if status not in ENDED:
-            if not queue_complete:
-                continue
-            # The Bridge no longer holds it, so the local "running" is out of date.
-            status, error = 'ended', 'The Bridge no longer lists it; this machine never recorded how it ended.'
         history[task_id] = {'task_id': task_id, 'state': status, 'at': epoch(row.get('completed_at') or row.get('last_update')),
                             'error': error, 'adw_ids': adw_ids(row.get('error'))}
     for failure in failures:
@@ -227,7 +212,7 @@ def _history(name: str, rows: list, failures: list, live: set, queue_complete: b
 
 
 def _status(agent: dict, tasks: list, queue_known: bool, heartbeat: float | None, workers_known: bool,
-            now: float) -> tuple[str, str, str]:
+            now: float, availability: Availability | None = None) -> tuple[str, str, str]:
     """(status, colour, plain explanation)."""
     reachable = heartbeat is not None and now - heartbeat <= WORKER_QUIET_SECONDS
     running = [t for t in tasks if t['state'] == 'running']
@@ -243,6 +228,8 @@ def _status(agent: dict, tasks: list, queue_known: bool, heartbeat: float | None
         note = '' if reachable or not workers_known else ' The worker has not checked in.'
         return 'queued', 'yellow', 'Waiting to start.' + note
     if not agent['on_bridge']:
+        if availability:
+            return availability.status, 'gray', availability.why
         return 'unknown', 'gray', 'The dashboard\'s Bridge access does not list it, so its availability is not known.'
     if not workers_known:
         return 'unknown', 'gray', 'Worker check-ins could not be read.'
@@ -251,7 +238,7 @@ def _status(agent: dict, tasks: list, queue_known: bool, heartbeat: float | None
     return 'idle', 'gray', 'No assignment. Worker reachable; provider login not checked.'
 
 
-ORDER = {'stalled': 0, 'running': 1, 'queued': 2, 'idle': 3, 'offline': 4, 'unknown': 5}
+ORDER = {'stalled': 0, 'running': 1, 'queued': 2, 'ready': 3, 'idle': 4, 'offline': 5, 'restricted': 6, 'unknown': 7}
 
 
 def build_board(inputs: Inputs, now: float) -> dict:
@@ -279,10 +266,11 @@ def build_board(inputs: Inputs, now: float) -> dict:
                  for t in sorted(live_tasks, key=lambda t: t.get('created_at', 0)) if t['agent'] == name]
         machine = machine_of(name, inputs.machines)
         heartbeat = heartbeat_of(machine, workers)
-        status, color, why = _status(agent, tasks, queue_known, heartbeat, workers_known, now)
+        status, color, why = _status(agent, tasks, queue_known, heartbeat, workers_known, now,
+                                     inputs.availability.get(name))
         blockers = [_request_brief(r) for r in requests if r.get('phase') == 'blocked'
                     and name in (r.get('blocked_owner'), r.get('responsible'))]
-        history = _history(name, rows, failures, live_ids, queue_known)
+        history = _history(name, rows, failures, live_ids)
         cards.append({
             **agent, 'role': redact(agent['role'], 260), 'machine': machine,
             'machine_label': MACHINES.get(machine, (machine,))[0], 'private': private,
@@ -303,12 +291,13 @@ def build_board(inputs: Inputs, now: float) -> dict:
 
     summary = {
         'registered': len(cards) if known else None,
-        'available': count('idle'), 'running': count('running'), 'idle': count('idle'),
+        'available': count('idle', 'ready'), 'running': count('running'), 'idle': count('idle'),
         'queued_tasks': sum(1 for t in live_tasks if t['state'] != 'running') if queue_known else None,
         'blocked_requests': len(blocked) if requests_known else None,
         'open_requests': len(requests) if requests_known else None,
         'stalled_tasks': sum(1 for c in cards for t in c['running'] + c['queued']
                              if t['stall_tier'] not in ('', 'ok')) if queue_known else None,
+        'ready': count('ready'), 'restricted': count('restricted'),
         'offline_or_unknown': count('offline', 'unknown'),
         'active_alerts': (inputs.alerts.get('value') or {}).get('open'),
         'failed_tasks_7d': len(failures) if inputs.failures.get('value') is not None else None,

@@ -22,6 +22,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from monitoring import request_privacy
+
 DEFAULT_URL = 'https://bridge.americansjewelry.com/api/agent-bridge/v1'
 CONFIG_DIR = Path('~/.config/agent_bridge').expanduser()
 
@@ -77,7 +79,10 @@ class GatewayAlertSource:
             return {'ok': False, 'reachable': True, 'alerts': [], 'error': f'{type(exc).__name__}'}
         if not isinstance(payload, dict) or not isinstance(payload.get('alerts'), list):
             return {'ok': False, 'reachable': True, 'alerts': [], 'error': 'malformed gateway alerts reply'}
-        cards = [self._card(a) for a in payload['alerts']
+        requests = payload.get('requests') if isinstance(payload.get('requests'), dict) else {}
+        own = request_privacy.own_request_ids(
+            [*(requests.get('open') or []), *(requests.get('recently_closed') or [])])
+        cards = [self._card(request_privacy.shield_alert(a, own)) for a in payload['alerts']
                  if isinstance(a, dict) and a.get('alert_id') and not a.get('acknowledged')]
         return {'ok': True, 'reachable': True, 'alerts': cards}
 
@@ -112,7 +117,7 @@ class GatewayAlertSource:
         }
         if isinstance(requests, dict):
             for key in ('open', 'recently_closed'):
-                out[key] = [r for r in requests.get(key) or [] if isinstance(r, dict)]
+                out[key] = [request_privacy.for_dashboard(r) for r in requests.get(key) or [] if isinstance(r, dict)]
             out['thresholds'] = requests.get('thresholds') if isinstance(requests.get('thresholds'), dict) else {}
         return out
 

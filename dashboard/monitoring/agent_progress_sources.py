@@ -10,6 +10,7 @@ Tokens are read per call and never logged or returned.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import threading
@@ -20,10 +21,13 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
+from monitoring import request_privacy
+
 BASE_URL = 'https://bridge.americansjewelry.com/api/agent-bridge/v1'
 CONFIG_DIR = Path('~/.config/agent_bridge').expanduser()
 USER_AGENT = 'rol-dashboard/1'   # the host's mod_security refuses urllib's default
 TIMEOUT_SECONDS = 8
+RETRY_SECONDS = 15               # after a failed read, so a dead gateway cannot hold up every poll
 MAX_REQUEST_PAGES = 10           # 50 per page; past this the list is reported incomplete
 
 
@@ -74,7 +78,7 @@ def _requests(reader: IGatewayReader) -> dict:
     for _ in range(MAX_REQUEST_PAGES):
         query = '?cursor=' + urllib.parse.quote(cursor) if cursor else ''
         value = reader.get('/requests' + query, 'client_token')
-        rows.extend(value['requests'])
+        rows.extend(request_privacy.for_agent_progress(r) for r in value['requests'])   # words withheld here
         cursor = value.get('next_cursor') or ''
         if not cursor:
             return {'rows': rows, 'complete': True}
@@ -117,7 +121,8 @@ class CachedGatewaySources:
         with self._locks[name]:   # one fetch at a time per source
             now = self._clock()
             cached = self._cache.get(name)
-            if cached and now - cached['tried_at'] < ttl:
+            wait = max(ttl, RETRY_SECONDS) if cached and cached['stale'] else ttl
+            if cached and now - cached['tried_at'] < wait:
                 return cached
             try:
                 entry = {'value': fetch(self._reader), 'fetched_at': now, 'stale': False, 'error': ''}
@@ -128,6 +133,12 @@ class CachedGatewaySources:
             entry['tried_at'] = now
             self._cache[name] = entry
             return entry
+
+
+@functools.cache
+def shared() -> CachedGatewaySources:
+    """One cache for this process, so Worker Activity and Agent Progress judge by the same read."""
+    return CachedGatewaySources(GatewayReader())
 
 
 AGENT_BLOCKS = Path(os.environ.get('AGENT_BLOCKS_DIR') or '~/agent_blocks').expanduser()

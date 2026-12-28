@@ -8,6 +8,7 @@ from pydantic import ValidationError
 import agent_progress_service as service_module
 from monitoring import agent_progress as ap
 from monitoring import agent_progress_sources as sources
+from monitoring import task_truth
 
 NOW = 1_800_000_000.0
 
@@ -76,7 +77,8 @@ def test_running_and_queued_assignments_stay_separate():
 
 def test_finished_at_the_bridge_is_not_shown_running_from_a_stale_local_record():
     row = {'id': 't_old', 'agent': 'sheila', 'status': 'running', 'last_update': '2026-12-26T14:22:03-05:00'}
-    sheila = cards(ap.build_board(inputs(rows=[row]), NOW))['sheila']
+    rows = task_truth.reconcile([row], {'queue': src({'tasks': [], 'complete': True}), 'failures': src([])}.get)
+    sheila = cards(ap.build_board(inputs(rows=rows), NOW))['sheila']
     assert sheila['status'] == 'idle' and sheila['running'] == []
     assert sheila['history'][0]['state'] == 'ended'
 
@@ -214,9 +216,9 @@ def test_a_failed_read_keeps_the_last_good_value_marked_stale():
 def test_requests_are_paged_until_the_end():
     class Reader:
         def get(self, path, token):
-            return {'requests': [path], 'next_cursor': '' if 'cursor' in path else 'n'}
-    assert sources.GATEWAY_SOURCES['requests'][1](Reader()) == {
-        'rows': ['/requests', '/requests?cursor=n'], 'complete': True}
+            return {'requests': [{'request_id': path, 'owner_ref': '3f051fd2bf16'}], 'next_cursor': '' if 'cursor' in path else 'n'}
+    read = sources.GATEWAY_SOURCES['requests'][1](Reader())
+    assert [row['request_id'] for row in read['rows']] == ['/requests', '/requests?cursor=n'] and read['complete']
 
 
 class FakeGateway:

@@ -18,7 +18,9 @@ from pydantic import ValidationError
 
 from monitoring.supervisor_contracts import PublishedSupervisorState
 from monitoring import agent_bridge_poll
+from monitoring import agent_progress_sources
 from monitoring import model_registry
+from monitoring import task_truth
 from monitoring import worker_restart
 from monitoring import worker_lanes
 from monitoring import worker_supervisor
@@ -117,8 +119,14 @@ def _snapshot() -> tuple[list[dict] | None, str | None, float | None, bool]:
     return value, None, stat.st_mtime, stale
 
 
+def _bridge_source(name: str) -> dict:
+    return agent_progress_sources.shared().read(name)
+
+
 def payload() -> dict:
     tasks, error, snapshot_updated_at, snapshot_stale = _snapshot()
+    if tasks:
+        tasks = task_truth.reconcile(tasks, _bridge_source)
     if snapshot_stale and error is None:
         error = "The worker task ledger is stale; showing its last recorded events."
     worker = agent_bridge_poll.agent_bridge_poll_payload()
