@@ -119,8 +119,10 @@ class CachedGatewaySources:
         """{value, fetched_at, stale, error}; value is None when it was never read."""
         ttl, fetch = self._sources[name]
         lock, known = self._locks[name], self._cache.get(name)
-        # One fetch at a time per source. A slow one holds up nobody who already has an answer to show.
-        if not lock.acquire(blocking=known is None):
+        # One fetch at a time per source. A slow one holds up nobody whose answer is only just out of
+        # date; an older one is not passed off as current, so its reader waits for the new one.
+        recent = known is not None and self._clock() - known['tried_at'] < ttl + RETRY_SECONDS
+        if not lock.acquire(blocking=not recent):
             return known
         try:
             now = self._clock()

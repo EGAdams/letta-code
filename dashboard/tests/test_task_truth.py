@@ -2,6 +2,8 @@
 import copy
 import threading
 
+import pytest
+
 from monitoring import agent_progress_sources, task_truth, worker_activity
 
 NOW = 1_800_000_000.0
@@ -85,7 +87,8 @@ def test_a_state_that_is_not_open_keeps_its_own_ending():
     assert task_truth.reconcile(rows, reader()) == rows
 
 
-def test_a_slow_read_holds_up_nobody_who_has_an_answer():
+@pytest.mark.parametrize('later, waits', [(40, False), (3600, True)])
+def test_a_slow_read_holds_up_only_a_reader_whose_answer_is_old(later, waits):
     now, started, release = [0.0], threading.Event(), threading.Event()
 
     class Slow:
@@ -96,11 +99,17 @@ def test_a_slow_read_holds_up_nobody_who_has_an_answer():
             return {'tasks': [], 'next_cursor': '', 'open': 0, 'workers': []}
     cache = agent_progress_sources.CachedGatewaySources(Slow(), clock=lambda: now[0])
     first = cache.read('alerts')
-    now[0] = 1000
+    now[0] = later
     slow = threading.Thread(target=cache.read, args=('alerts',))
     slow.start()
     assert started.wait(5)
-    assert cache.read('alerts') is first
+    seen = []
+    other = threading.Thread(target=lambda: seen.append(cache.read('alerts')))
+    other.start()
+    other.join(0.3 if waits else 5)
+    assert seen == ([] if waits else [first]), 'an old answer is never passed off as current'
     release.set()
     slow.join(5)
-    assert cache.read('alerts')['fetched_at'] == 1000
+    other.join(5)
+    assert seen[0]['fetched_at'] == (later if waits else 0)
+    assert cache.read('alerts')['fetched_at'] == later
