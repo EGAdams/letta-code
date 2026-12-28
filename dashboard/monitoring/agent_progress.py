@@ -1,0 +1,333 @@
+"""Agent Progress: one card per agent, built from evidence other services own.
+
+build_board() is pure. It invents no percentage (a task has no measured
+denominator; only a request's deliverable checklist does), keeps no stall or
+retry policy of its own (stall tiers come from the ADW supervisor), and calls an
+agent idle only when the Bridge's complete queue says it has no task.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+WORKER_QUIET_SECONDS = 120
+CONSOLE_LINES = 100
+HISTORY_ROWS = 8
+
+#: machines.json key -> (label, how that machine's worker names itself)
+MACHINES = {
+    'sqmc': ('SQMC', ('2obsqmc',)),
+    'desktop-shdbati': ('BATI', ('bati-machine', 'desktop-shdbati')),
+    'rosemary46': ('R46', ('rosemary46',)),
+    'dadscomputer': ("Dad's computer", ('dadscomputer',)),
+}
+#: r46-terminal is served by Rosemary46's worker but is not listed in machines.json.
+EXTRA_MACHINE_AGENTS = {'r46-terminal': 'rosemary46'}
+#: Registry entries that are clients or plumbing, not agents that run assignments.
+NOT_AGENTS = {'request-supervisor', 'claude-code', 'toyota-bridge', 'sydney-bridge', 'chatgpt-bridge',
+              'dad-chatgpt-bridge', 'post-office'}
+#: Their work touches mail, notes or another person's computer: step text stays off this page.
+PRIVATE_AGENTS = {'dad-codex', 'dad-email', 'dad-notes', 'dad-computer', 'cashy-dad', 'shiori', 'yolanda',
+                  'notes', 'chatgpt-relay', 'android-photos'}
+ENDED = {'succeeded', 'failed', 'cancelled', 'completed'}
+
+SECRETS = [
+    (re.compile(r'(?i)\b(bearer|token|password|passphrase|secret|api[_-]?key|authorization)\b(\s*[:=]\s*|\s+)\S+'),
+     r'\1\2[redacted]'),
+    (re.compile(r'\b(sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{10,}'), '[redacted]'),
+    (re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+'), '[email]'),
+    (re.compile(r'\b(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{32,}\b'),
+     '[redacted]'),
+    (re.compile(r'\b\d{9,19}\b'), '[number]'),   # account and card numbers
+]
+
+ERROR_CLASSES = [
+    ('Authentication', r'auth|401|403|login|credential|oauth|token expired'),
+    ('Expired lease / worker lost', r'lease|worker lost|abandon'),
+    ('Machine unavailable', r'unreachable|timed? ?out|connection (refused|reset)|offline|no route|404'),
+    ('Missing implementation artifact', r'completed_without_changes|no changes|not found in|missing file|no such file'),
+    ('Permission restriction', r'permission|not allowed|refused|read.?only|sandbox|denied'),
+]
+
+
+def redact(text: Any, limit: int = 300) -> str:
+    out = str(text or '')
+    for pattern, replacement in SECRETS:
+        out = pattern.sub(replacement, out)
+    return out if len(out) <= limit else out[:limit - 1] + '…'
+
+
+def classify_error(text: str) -> str:
+    for label, pattern in ERROR_CLASSES:
+        if re.search(pattern, text or '', re.I):
+            return label
+    return 'Execution failure'
+
+
+def adw_ids(*texts: str) -> list[str]:
+    found: list[str] = []
+    for text in texts:
+        for match in re.findall(r'\badw[ _:]*(?:id[ :=]*)?([0-9a-f]{8})\b', str(text or ''), re.I):
+            if match not in found:
+                found.append(match)
+    return found
+
+
+def epoch(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
+
+
+@dataclass
+class Inputs:
+    """Each gateway field is CachedGatewaySources.read()'s shape."""
+    agents: dict
+    queue: dict
+    workers: dict
+    requests: dict
+    alerts: dict
+    failures: dict
+    ledger: list | None = None            # this machine's Worker Activity rows
+    supervisor: dict = field(default_factory=dict)   # the ADW supervisor's published state
+    local_agents: list = field(default_factory=list)
+    machines: dict = field(default_factory=dict)
+
+
+def machine_of(name: str, machines: dict) -> str:
+    for key, spec in machines.items():
+        if name == spec.get('agent') or name in (spec.get('post_office_agents') or []) or name == spec.get('notes_agent'):
+            return key
+    return EXTRA_MACHINE_AGENTS.get(name, 'sqmc')
+
+
+def heartbeat_of(machine: str, workers: list) -> float | None:
+    marks = MACHINES.get(machine, ('', (machine,)))[1]
+    seen = [epoch(w.get('last_contact')) for w in workers
+            if any(mark in str(w.get('worker', '')) for mark in marks)]
+    return max((s for s in seen if s), default=None)
+
+
+def inventory(inputs: Inputs) -> list[dict]:
+    """The gateway's registry plus this machine's post office, one row per name."""
+    rows: dict[str, dict] = {}
+    for agent in inputs.agents.get('value') or []:
+        rows[agent['name']] = {
+            'name': agent['name'], 'display_name': agent.get('display_name') or agent['name'],
+            'role': agent.get('description') or '', 'operations': agent.get('operations') or [],
+            'workspaces': agent.get('workspaces') or [],
+            'write_workspaces': agent.get('write_workspaces') or [], 'on_bridge': True, 'model': ''}
+    for agent in inputs.local_agents:
+        name = agent.get('name')
+        if not name or name in NOT_AGENTS:
+            continue
+        row = rows.setdefault(name, {
+            'name': name, 'display_name': agent.get('display_name') or name,
+            'role': '; '.join(c.get('description', '') for c in agent.get('capabilities') or []),
+            'operations': [], 'workspaces': [], 'write_workspaces': [], 'on_bridge': False, 'model': ''})
+        model = (agent.get('settings') or {}).get('model')
+        runtime = agent.get('runtime')
+        row['model'] = ' · '.join(x for x in (runtime, model) if x and x != 'none') + (' (configured)' if model else '')
+    return list(rows.values())
+
+
+def _ledger_by_agent(ledger: list | None) -> dict[str, list]:
+    out: dict[str, list] = {}
+    for row in ledger or []:
+        out.setdefault(str(row.get('agent')), []).append(row)
+    return out
+
+
+def _request_links(rows: list) -> dict[str, dict]:
+    return {child['task_id']: request for request in rows for child in request.get('child_tasks') or []}
+
+
+def _request_brief(request: dict) -> dict:
+    deliverables = request.get('deliverables') or []
+    met = sum(1 for d in deliverables if d.get('status') == 'met')
+    return {'request_id': request['request_id'], 'title': redact(request.get('title'), 160),
+            'phase': request.get('phase'), 'blocked_on': redact(request.get('blocked_on')),
+            'blocked_owner': request.get('blocked_owner') or request.get('responsible') or '',
+            'next_action': redact(request.get('next_action')), 'since_progress': request.get('since_progress') or '',
+            'recovery_attempts': len(request.get('recovery_attempts') or []),
+            'checklist': {'met': met, 'total': len(deliverables)} if deliverables else None}
+
+
+def _task_card(task: dict, row: dict | None, request: dict | None, tier: str, private: bool, now: float) -> dict:
+    events = (row or {}).get('events') or []
+    steps = [e for e in events if e.get('phase') in ('progress', 'executing', 'executed', 'claimed')]
+    last = steps[-1] if steps else None
+    started = epoch(task.get('claimed_at')) or epoch((row or {}).get('started_at'))
+    step = ''
+    if last:
+        step = 'details hidden (private work)' if private else redact(last.get('message'))
+    return {
+        'task_id': task['task_id'], 'state': task['state'], 'operation': task.get('operation'),
+        'workspace': task.get('workspace'), 'attempts': task.get('attempts'),
+        'queued_at': epoch(task.get('created_at')), 'started_at': started,
+        'elapsed_seconds': int(now - started) if started and task['state'] == 'running' else None,
+        'last_progress_at': epoch(last.get('timestamp')) if last else None, 'current_step': step,
+        'stall_tier': tier, 'request': _request_brief(request) if request else None,
+        'adw_ids': adw_ids(*[e.get('message', '') for e in events]),
+    }
+
+
+def _history(name: str, rows: list, failures: list, live: set, queue_complete: bool) -> list[dict]:
+    history: dict[str, dict] = {}
+    for row in rows:
+        task_id, status = row.get('id'), row.get('status')
+        if task_id in live:
+            continue
+        error = redact(row.get('error'))
+        if status not in ENDED:
+            if not queue_complete:
+                continue
+            # The Bridge no longer holds it, so the local "running" is out of date.
+            status, error = 'ended', 'The Bridge no longer lists it; this machine never recorded how it ended.'
+        history[task_id] = {'task_id': task_id, 'state': status, 'at': epoch(row.get('completed_at') or row.get('last_update')),
+                            'error': error, 'adw_ids': adw_ids(row.get('error'))}
+    for failure in failures:
+        if failure.get('agent') != name or failure.get('task_id') in live:
+            continue
+        history[failure['task_id']] = {'task_id': failure['task_id'], 'state': 'failed',
+                                       'at': epoch(failure.get('created_at')), 'error': redact(failure.get('error')),
+                                       'adw_ids': adw_ids(failure.get('error'))}
+    ordered = sorted(history.values(), key=lambda h: h['at'] or 0, reverse=True)[:HISTORY_ROWS]
+    for item in ordered:
+        item['error_class'] = classify_error(item['error']) if item['state'] == 'failed' else ''
+    return ordered
+
+
+def _status(agent: dict, tasks: list, queue_known: bool, heartbeat: float | None, workers_known: bool,
+            now: float) -> tuple[str, str, str]:
+    """(status, colour, plain explanation)."""
+    reachable = heartbeat is not None and now - heartbeat <= WORKER_QUIET_SECONDS
+    running = [t for t in tasks if t['state'] == 'running']
+    if not queue_known:
+        return 'unknown', 'gray', 'The Bridge task queue could not be read.'
+    if any(t['stall_tier'] not in ('', 'ok') for t in tasks):
+        return 'stalled', 'red', 'The ADW supervisor reports no recent progress.'
+    if running:
+        if workers_known and not reachable:
+            return 'stalled', 'red', 'Marked running, but the worker has stopped checking in.'
+        return 'running', 'green', 'Executing an assignment.'
+    if tasks:
+        note = '' if reachable or not workers_known else ' The worker has not checked in.'
+        return 'queued', 'yellow', 'Waiting to start.' + note
+    if not agent['on_bridge']:
+        return 'unknown', 'gray', 'Not reachable through the Bridge; no live execution data here.'
+    if not workers_known:
+        return 'unknown', 'gray', 'Worker check-ins could not be read.'
+    if not reachable:
+        return 'offline', 'gray', 'The worker on its machine has not checked in.'
+    return 'idle', 'gray', 'No assignment. Worker reachable; provider login not checked.'
+
+
+ORDER = {'stalled': 0, 'running': 1, 'queued': 2, 'idle': 3, 'offline': 4, 'unknown': 5}
+
+
+def build_board(inputs: Inputs, now: float) -> dict:
+    queue = inputs.queue.get('value')
+    # A cut-off queue cannot prove anyone idle, so it counts as unread.
+    queue_known = bool(queue is not None and not inputs.queue.get('stale') and queue['complete'])
+    live_tasks = queue['tasks'] if queue else []
+    live_ids = {t['task_id'] for t in live_tasks}
+    workers = inputs.workers.get('value') or []
+    workers_known = inputs.workers.get('value') is not None
+    requests = (inputs.requests.get('value') or {}).get('rows') or []
+    links = _request_links(requests)
+    failures = inputs.failures.get('value') or []
+    supervised = inputs.supervisor.get('tasks') or {} if not inputs.supervisor.get('stale') else {}
+    by_agent = _ledger_by_agent(inputs.ledger)
+
+    cards = []
+    for agent in inventory(inputs):
+        name = agent['name']
+        private = name in PRIVATE_AGENTS
+        rows = by_agent.get(name, [])
+        indexed = {r.get('id'): r for r in rows}
+        tasks = [_task_card(t, indexed.get(t['task_id']), links.get(t['task_id']),
+                            str((supervised.get(t['task_id']) or {}).get('tier') or ''), private, now)
+                 for t in sorted(live_tasks, key=lambda t: t.get('created_at', 0)) if t['agent'] == name]
+        machine = machine_of(name, inputs.machines)
+        heartbeat = heartbeat_of(machine, workers)
+        status, color, why = _status(agent, tasks, queue_known, heartbeat, workers_known, now)
+        blockers = [_request_brief(r) for r in requests if r.get('phase') == 'blocked'
+                    and name in (r.get('blocked_owner'), r.get('responsible'))]
+        history = _history(name, rows, failures, live_ids, queue_known)
+        cards.append({
+            **agent, 'role': redact(agent['role'], 260), 'machine': machine,
+            'machine_label': MACHINES.get(machine, (machine,))[0], 'private': private,
+            'status': status, 'color': color, 'why': why, 'heartbeat_at': heartbeat,
+            'running': [t for t in tasks if t['state'] == 'running'],
+            'queued': [t for t in tasks if t['state'] != 'running'],
+            'blockers': blockers[:10], 'blocker_count': len(blockers), 'history': history,
+            'attention': status == 'stalled' or bool(blockers) or bool(history and history[0]['state'] == 'failed'),
+        })
+    cards.sort(key=lambda c: (ORDER[c['status']], not c['attention'], c['display_name'].lower()))
+
+    requests_known = inputs.requests.get('value') is not None
+    blocked = [r for r in requests if r.get('phase') == 'blocked']
+    known = inputs.agents.get('value') is not None
+
+    def count(*statuses: str) -> int | None:
+        return sum(1 for c in cards if c['status'] in statuses) if known and queue_known else None
+
+    summary = {
+        'registered': len(cards) if known else None,
+        'available': count('idle'), 'running': count('running'), 'idle': count('idle'),
+        'queued_tasks': sum(1 for t in live_tasks if t['state'] != 'running') if queue_known else None,
+        'blocked_requests': len(blocked) if requests_known else None,
+        'open_requests': len(requests) if requests_known else None,
+        'stalled_tasks': sum(1 for c in cards for t in c['running'] + c['queued']
+                             if t['stall_tier'] not in ('', 'ok')) if queue_known else None,
+        'offline_or_unknown': count('offline', 'unknown'),
+        'active_alerts': (inputs.alerts.get('value') or {}).get('open'),
+        'failed_tasks_7d': len(failures) if inputs.failures.get('value') is not None else None,
+    }
+    sources = [{'name': name, 'fetched_at': entry.get('fetched_at'), 'stale': bool(entry.get('stale')),
+                'error': entry.get('error') or ''}
+               for name, entry in (('agents', inputs.agents), ('queue', inputs.queue), ('workers', inputs.workers),
+                                   ('requests', inputs.requests), ('alerts', inputs.alerts),
+                                   ('failures', inputs.failures))]
+    sources.append({'name': 'execution events', 'fetched_at': None, 'stale': inputs.ledger is None,
+                    'error': '' if inputs.ledger is not None else 'this machine\'s worker ledger is not readable'})
+    sources.append({'name': 'stall supervisor', 'fetched_at': inputs.supervisor.get('heartbeat_at'),
+                    'stale': not inputs.supervisor.get('available') or bool(inputs.supervisor.get('stale')),
+                    'error': inputs.supervisor.get('reason') or ''})
+    waiting_people = [_request_brief(r) for r in blocked
+                      if (r.get('blocked_owner') or r.get('responsible') or '') not in {c['name'] for c in cards}]
+    return {'ok': True, 'generated_at': now, 'summary': summary, 'sources': sources, 'agents': cards,
+            'requests_complete': bool((inputs.requests.get('value') or {}).get('complete')),
+            'other_blocked_count': len(waiting_people)}
+
+
+def console(inputs_ledger: list | None, failures: list, agent: str, after: float = 0.0) -> dict:
+    """This agent's recorded events newer than `after`, oldest first, bounded."""
+    private = agent in PRIVATE_AGENTS
+    lines = []
+    for row in inputs_ledger or []:
+        if row.get('agent') != agent:
+            continue
+        for event in row.get('events') or []:
+            at = epoch(event.get('timestamp'))
+            if at is None or at <= after:
+                continue
+            message = redact(event.get('message'), 400)
+            if private and event.get('phase') == 'progress':
+                message = 'step recorded (details hidden: private work)'
+            lines.append({'at': at, 'task_id': row.get('id'), 'phase': event.get('phase'), 'message': message})
+    for failure in failures:
+        at = epoch(failure.get('created_at'))
+        if failure.get('agent') == agent and at is not None and at > after:
+            message = 'failed (details hidden: private work)' if private else redact(failure.get('error'), 400)
+            lines.append({'at': at, 'task_id': failure.get('task_id'), 'phase': 'failed', 'message': message})
+    lines.sort(key=lambda line: line['at'])
+    return {'ok': inputs_ledger is not None, 'agent': agent, 'lines': lines[-CONSOLE_LINES:],
+            'note': '' if inputs_ledger is not None else 'Execution events cannot be read on this machine.'}

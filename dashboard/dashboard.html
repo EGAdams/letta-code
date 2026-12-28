@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/css/printer-panel.css?v=20261102printer" />
   <link rel="stylesheet" href="/css/worker-activity.css?v=adwb76d3a59" />
   <link rel="stylesheet" href="/css/working-requests.css?v=adwbdb0b8cf" />
+  <link rel="stylesheet" href="/css/agent-progress.css?v=20261228a" />
   <link rel="stylesheet" href="/css/service-management.css?v=20261107" />
   <link rel="stylesheet" href="/css/terminal.css?v=adw22baf798" />
   <link rel="stylesheet" href="/js/adw-debugger/adw-debugger.css?v=adwbdb0b8cf" />
@@ -77,6 +78,7 @@
       <button type="button" class="tab" data-nav="main" data-target="working-on">What We're Working On</button>
       <button type="button" class="tab" data-nav="main" data-target="notes">NOTES</button>
       <button type="button" class="tab" data-nav="main" data-target="plan-for-today">Plan for Today</button>
+      <button type="button" class="tab" data-nav="main" data-target="agent-progress">Agent Progress</button>
       <button type="button" class="tab" data-nav="main" data-target="all-monitors">All Monitors</button>
       <button type="button" class="tab" data-nav="main" data-target="rol-finance">ROL Finance</button>
       <button type="button" class="tab" data-nav="main" data-target="eg-finance">EG Finances</button>
@@ -405,6 +407,25 @@
       <h2>Worker Activity</h2>
       <p class="srv-note">Live Star Trek Bridge workflow and task ledger (read-only, from the post office snapshot), plus the bridge worker&rsquo;s own heartbeat. Refreshes every 5 s while open.</p>
       <div id="worker-activity-body"><p class="am-dim">Checking&hellip;</p></div>
+    </section>
+
+    <section id="agent-progress" class="view">
+      <h2>Agent Progress</h2>
+      <p class="srv-note">What every agent is doing, from the Bridge queue, its requests and this machine&rsquo;s execution events. Refreshes every 5 s while open. &ldquo;Unknown&rdquo; means a source did not answer.</p>
+      <div data-ap="summary" class="ap-summary"></div>
+      <div data-ap="sources">Checking&hellip;</div>
+      <div class="ap-filters">
+        <select data-ap="machine" aria-label="Machine"><option value="">All machines</option></select>
+        <select data-ap="status" aria-label="Status">
+          <option value="">All statuses</option><option value="attention">Needs attention</option>
+          <option value="running">Running</option><option value="queued">Queued</option><option value="stalled">Stalled</option>
+          <option value="idle">Idle</option><option value="offline">Offline</option><option value="unknown">Unknown</option>
+        </select>
+        <input data-ap="text" type="search" placeholder="Agent, task or request" aria-label="Search agents and assignments">
+      </div>
+      <div data-ap="cards" class="ap-cards"></div>
+      <h3>Assigned from this tab</h3>
+      <div data-ap="assignments"></div>
     </section>
 
     <section id="working-on" class="view">

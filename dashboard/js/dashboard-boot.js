@@ -17,6 +17,7 @@ window.__dashboardBootStarted = true;
 
 import { createAgentBridgePoll } from "./boot/agent-bridge-poll.js";
 import { createAgentManager } from "./boot/agent-manager.js";
+import { createAgentProgress } from "./boot/agent-progress.js";
 import { createAgentTabStatus } from "./boot/agent-tab-status.js";
 import { bindNavigation } from "./boot/bindings/index.js";
 import { createDashboardVersion } from "./boot/dashboard-version.js";
@@ -183,6 +184,7 @@ const PCM = createPcMonitor({ doc, http, nav, viewNav });
 const WI = createWslInterop({ doc, http, viewNav });
 const WKR = createWorkerActivity({ doc, win, http, live });
 const WOK = createWorkingOn({ doc, http });
+const AGP = createAgentProgress({ doc, http });
 mountWorkingOnBoard({ doc, wok: WOK });
 mountSupervisorHealth({ doc, http, wok: WOK });
 createDashboardVersion({ doc });
@@ -227,6 +229,7 @@ bindNavigation({
   PRN,
   WKR,
   WOK,
+  AGP,
   RF,
   EGF,
   scanners,

@@ -20,6 +20,7 @@ export function bindMainNav({
   PRN,
   WKR,
   WOK,
+  AGP,
   EGF,
   statusHome,
 }) {
@@ -111,6 +112,13 @@ export function bindMainNav({
           '[data-nav="plans"]',
           "plans-self-evolving",
         );
+        return;
+      }
+
+      if (target === "agent-progress") {
+        viewNav.setActive(nav.main, '[data-nav="main"][data-target]', tab);
+        viewNav.activateView(target);
+        AGP?.open();
         return;
       }
 

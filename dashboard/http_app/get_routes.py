@@ -43,6 +43,7 @@ from health import (
 from model_stats import assignments as model_stats_assignments
 from model_stats import reader as model_stats_reader
 from model_stats.sources import MODEL_STAT_SOURCES
+import agent_progress_service
 from monitoring import log_files, pc_metrics, server_lifecycle, ssh_checks, win10_node
 from monitoring import wsl_interop_entry
 from monitoring import agent_bridge_poll
@@ -336,6 +337,15 @@ class GetRoutesMixin:
 
         if path == '/api/live-activity':
             return self.json_response(live_activity.payload(query))
+
+        if path == '/api/agent-progress':
+            return self.json_response(agent_progress_service.service().board())
+
+        if path == '/api/agent-progress/console':
+            return self.json_response(agent_progress_service.service().console(agent_id, query.get('after', [''])[0]))
+
+        if path == '/api/agent-progress/assignments':
+            return self.json_response(agent_progress_service.service().assignment_status())
 
         if path == '/api/worker-activity':
             return self.json_response(worker_activity.payload())

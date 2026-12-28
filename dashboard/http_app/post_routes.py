@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 # monkeypatches the owning module and this ladder sees it. Request models and
 # ValidationError are types, so they come across directly.
 import adw_prompts
+import agent_progress_service
 import codex_sync_status
 import model_stats_mute
 import remediation_dispatch
@@ -114,6 +115,7 @@ class PostRoutesMixin:
             '/api/receptionist-training/expense-search': receptionist_work_api.training_search,
             '/api/receptionist-training/expense-edit': receptionist_work_api.training_edit,
             '/api/alert-remediation/dispatch': remediation_dispatch.dispatch,
+            '/api/agent-progress/assign': lambda data: agent_progress_service.service().assign(data),
         }
         if path in work_routes:
             try:
