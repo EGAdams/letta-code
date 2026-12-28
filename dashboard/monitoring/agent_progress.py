@@ -13,7 +13,7 @@ from typing import Any
 
 from monitoring.agent_availability import Availability
 from monitoring.request_privacy import PRIVATE_AGENTS
-from monitoring.task_truth import FINISHED, epoch
+from monitoring.task_truth import epoch, is_open
 
 WORKER_QUIET_SECONDS = 120
 CONSOLE_LINES = 100
@@ -191,7 +191,7 @@ def _history(name: str, rows: list, failures: list, live: set) -> list[dict]:
     history: dict[str, dict] = {}
     for row in rows:
         task_id, status = row.get('id'), row.get('status')
-        if task_id in live or status not in FINISHED:
+        if task_id in live or is_open(row):
             continue
         error = str(row.get('error') or '')
         history[task_id] = {'task_id': task_id, 'state': status, 'at': epoch(row.get('completed_at') or row.get('last_update')),

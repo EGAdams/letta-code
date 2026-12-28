@@ -22,7 +22,7 @@ def _source(tmp_path):
 
 
 SNAPSHOT = {'alerts': [
-    {'alert_id': 'al_1', 'kind': 'task_queued_too_long', 'task_id': 't_1', 'severity': 'escalated',
+    {'alert_id': 'al_1', 'kind': 'task_queued_too_long', 'task_id': 't_1', 'severity': 'escalated', 'owner_ref': '3f051fd2bf16',
      'problem': 'Print job t_1 has waited 20 min.', 'recommended_action': 'Do not resend the print.', 'acknowledged': False},
     {'alert_id': 'al_2', 'kind': 'worker_silent', 'task_id': None, 'severity': 'notice',
      'problem': 'quiet', 'recommended_action': 'check', 'acknowledged': True}]}

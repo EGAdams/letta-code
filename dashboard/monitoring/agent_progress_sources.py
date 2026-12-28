@@ -69,7 +69,7 @@ def _alerts(reader: IGatewayReader) -> dict:
 
 
 def _failures(reader: IGatewayReader) -> list:
-    return list(reader.get('/monitor/failures', 'monitor_token')['failures'])
+    return [request_privacy.shield_failure(f) for f in reader.get('/monitor/failures', 'monitor_token')['failures']]
 
 
 def _requests(reader: IGatewayReader) -> dict:
@@ -118,7 +118,11 @@ class CachedGatewaySources:
     def read(self, name: str) -> dict:
         """{value, fetched_at, stale, error}; value is None when it was never read."""
         ttl, fetch = self._sources[name]
-        with self._locks[name]:   # one fetch at a time per source
+        lock, known = self._locks[name], self._cache.get(name)
+        # One fetch at a time per source. A slow one holds up nobody who already has an answer to show.
+        if not lock.acquire(blocking=known is None):
+            return known
+        try:
             now = self._clock()
             cached = self._cache.get(name)
             wait = max(ttl, RETRY_SECONDS) if cached and cached['stale'] else ttl
@@ -133,6 +137,8 @@ class CachedGatewaySources:
             entry['tried_at'] = now
             self._cache[name] = entry
             return entry
+        finally:
+            lock.release()
 
 
 @functools.cache

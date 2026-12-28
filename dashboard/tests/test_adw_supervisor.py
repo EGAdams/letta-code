@@ -308,3 +308,11 @@ def test_run_cycle_lists_failures_and_the_gateway_watch(tmp_path, monkeypatch):
     snapshot = sup.run_cycle(ledger_path=ledger_path, state_path=tmp_path / "s.json", thresholds=THRESHOLDS, now=now + 1,
                              gateway_watch=down)
     assert snapshot["gateway_watch"] == {"ok": False, "error": "gateway alerts could not be read (OSError)"}
+
+
+def test_the_gateway_watch_keeps_no_words_of_another_account():
+    rows = [{"alert_id": f"al_{owner}", "kind": "task_failed", "task_id": "t_1", "owner_ref": owner, "problem": "SECRET",
+             "recommended_action": "SECRET"} for owner in ("e51f7109dcc8", "", "3f051fd2bf16")]
+    foreign, unmarked, own = sup._gateway_watch(lambda: {"alerts": rows})["alerts"]
+    assert "SECRET" not in json.dumps([foreign, unmarked]) and own["problem"] == "SECRET"
+    assert foreign["alert_id"] == "al_e51f7109dcc8"

@@ -1,8 +1,8 @@
-"""Which Bridge requests this dashboard may describe, decided on the server.
+"""Which Bridge requests, alerts and failures this dashboard may describe, decided on the server.
 
 The gateway shows a shared viewer (the dashboard's tokens) every account's
-requests, marked with `owner_ref`: a short hash of the connection that made it.
-This dashboard is EG's. A request from any other account, or with no mark, keeps
+records, marked with `owner_ref`: a short hash of the connection they belong to.
+This dashboard is EG's. A record of any other account, or with no mark, keeps
 its ids, states, times and counts so totals stay true, but none of its words
 leave this process. What is kept is a list of allowed fields, so a new free-text
 field at the gateway is hidden until someone allows it here.
@@ -10,8 +10,7 @@ field at the gateway is hidden until someone allows it here.
 from __future__ import annotations
 
 import os
-import re
-from typing import Any, Iterable
+from typing import Any
 
 #: Their work touches mail, notes or another person's computer: their words stay off Agent Progress.
 PRIVATE_AGENTS = {'dad-codex', 'dad-email', 'dad-notes', 'dad-computer', 'cashy-dad', 'shiori', 'yolanda',
@@ -29,14 +28,16 @@ EG_OWNER_REFS = frozenset({
 
 TITLE = 'Private request (details withheld)'
 WITHHELD = 'Details withheld (private request).'
-REQUEST_KINDS = ('request_stalled', 'request_blocked', 'status_loop')
-_REQUEST_ID = re.compile(r'\brq_[0-9a-f]{24}\b')
+#: Alerts about the Bridge itself, which no account owns.
+SYSTEM_KINDS = frozenset({'worker_silent', 'request_watch_error'})
 
 _KEPT = ('request_id', 'state', 'phase', 'timer', 'owner_ref', 'created_at', 'updated_at', 'last_progress_at',
          'since_progress_seconds', 'since_progress', 'deadline_at', 'recovery_attempts', 'child_task_count',
          'child_tasks_omitted', 'closed_at', 'escalations')
 _KEPT_DELIVERABLE = ('agent', 'operation', 'status', 'task_id')
 _KEPT_CHILD = ('task_id', 'agent', 'operation', 'state', 'attempts')
+_KEPT_ALERT = ('alert_id', 'kind', 'task_id', 'owner_ref', 'severity', 'duration', 'acknowledged', 'raised_at')
+_KEPT_FAILURE = ('kind', 'task_id', 'owner_ref', 'agent', 'operation', 'attempts', 'created_at', 'failed_at', 'in_request')
 
 
 def own_refs() -> frozenset[str]:
@@ -44,9 +45,10 @@ def own_refs() -> frozenset[str]:
     return frozenset(ref.strip() for ref in configured.split(',') if ref.strip()) or EG_OWNER_REFS
 
 
-def is_own(request: dict) -> bool:
-    """False for another account's request and for one that does not say whose it is."""
-    return request.get('owner_ref') in own_refs()
+def is_own(record: dict) -> bool:
+    """False for another account's record and for one that does not say, readably, whose it is."""
+    owner = record.get('owner_ref')
+    return isinstance(owner, str) and owner in own_refs()
 
 
 def _parts(request: dict, key: str) -> list[dict]:
@@ -92,16 +94,21 @@ def for_agent_progress(request: dict) -> dict:
     return shield(request) if not is_own(request) or names_private_agent(request) else request
 
 
-def own_request_ids(requests: Iterable[Any]) -> set[str]:
-    return {str(r['request_id']) for r in requests if isinstance(r, dict) and r.get('request_id') and is_own(r)}
-
-
-def shield_alert(alert: dict, own_ids: set[str]) -> dict:
-    """An alert quotes its request's title. It keeps its words only if every request it is about is EG's."""
+def shield_alert(alert: dict) -> dict:
+    """An alert quotes the request or task it is about. Its words stay only when the gateway says that is
+    EG's, or when it is about the Bridge itself and so nobody's."""
     details = alert.get('details') if isinstance(alert.get('details'), dict) else {}
-    about = set(_REQUEST_ID.findall(f"{alert.get('problem')} {alert.get('recommended_action')}"))
-    if details.get('request_id'):
-        about.add(str(details['request_id']))
-    if about <= own_ids and (about or alert.get('kind') not in REQUEST_KINDS):
+    if is_own(alert) or (str(alert.get('kind')) in SYSTEM_KINDS and not alert.get('owner_ref')
+                         and not alert.get('task_id') and not details.get('request_id')):
         return alert
-    return {**alert, 'problem': WITHHELD, 'recommended_action': 'Its own account can read it.'}
+    out = {key: alert[key] for key in _KEPT_ALERT if key in alert}
+    out['details'] = {key: details[key] for key in ('request_id', 'human_action') if key in details}
+    return {**out, 'problem': WITHHELD, 'recommended_action': 'Its own account can read it.'}
+
+
+def shield_failure(failure: dict) -> dict:
+    """A failed task's error quotes the work. Another account's keeps when, where and which agent."""
+    if is_own(failure):
+        return failure
+    out = {key: failure[key] for key in _KEPT_FAILURE if key in failure}
+    return {**out, 'error': WITHHELD if failure.get('error') else ''}

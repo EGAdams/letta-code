@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+OPEN = {'queued', 'pending', 'running'}
 FINISHED = {'succeeded', 'failed', 'cancelled', 'completed', 'ended'}
 #: A row this close to the queue read may be newer than it, so it is left alone.
 MARGIN_SECONDS = 10
@@ -31,7 +32,8 @@ def epoch(value: Any) -> float | None:
 
 
 def is_open(row: dict) -> bool:
-    return str(row.get('status')) not in FINISHED
+    """Any other state, even one not known here, is the row's own last word and is kept."""
+    return str(row.get('status')) in OPEN
 
 
 def queue_is_authoritative(queue: dict) -> bool:

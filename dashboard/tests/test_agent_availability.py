@@ -1,4 +1,7 @@
 """Agents with no check-in: each status has evidence, or stays unknown."""
+import http.client
+import threading
+
 import pytest
 
 from monitoring import agent_availability as av
@@ -72,3 +75,19 @@ def test_the_board_shows_ready_and_reserved_without_claiming_idle():
         'toyota': 'ready', 'shiori': 'restricted', 'odd': 'unknown'}
     summary = board['summary']
     assert (summary['ready'], summary['restricted'], summary['offline_or_unknown']) == (1, 1, 1)
+
+
+def test_a_service_that_talks_nonsense_is_offline(root):
+    def garbled(url):
+        raise http.client.BadStatusLine('x')
+    assert check(root, {'settings': {'url': 'http://127.0.0.1:1'}}, garbled).status == 'offline'
+
+
+def test_services_are_asked_at_the_same_time():
+    together = threading.Barrier(4, timeout=5)
+
+    def health(url):
+        together.wait()
+        return {'ok': True}
+    cards = [{'name': f's{n}', 'settings': {'url': f'http://x{n}'}} for n in range(4)]
+    assert len(av.AvailabilityChecker([av.OwnService(health)])(cards)) == 4

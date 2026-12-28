@@ -1,5 +1,6 @@
 """The Bridge's queue decides what is open; this machine's old "running" does not."""
 import copy
+import threading
 
 from monitoring import agent_progress_sources, task_truth, worker_activity
 
@@ -77,3 +78,29 @@ def test_a_dead_gateway_is_not_asked_again_on_every_poll():
     now[0] = 20
     cache.read('queue')
     assert len(calls) == 2
+
+
+def test_a_state_that_is_not_open_keeps_its_own_ending():
+    rows = [{**row(status=s), 'error': 'original'} for s in ('timed_out', 'refused', 'unknown', 'blocked')]
+    assert task_truth.reconcile(rows, reader()) == rows
+
+
+def test_a_slow_read_holds_up_nobody_who_has_an_answer():
+    now, started, release = [0.0], threading.Event(), threading.Event()
+
+    class Slow:
+        def get(self, path, token):
+            if now[0]:
+                started.set()
+                release.wait(5)
+            return {'tasks': [], 'next_cursor': '', 'open': 0, 'workers': []}
+    cache = agent_progress_sources.CachedGatewaySources(Slow(), clock=lambda: now[0])
+    first = cache.read('alerts')
+    now[0] = 1000
+    slow = threading.Thread(target=cache.read, args=('alerts',))
+    slow.start()
+    assert started.wait(5)
+    assert cache.read('alerts') is first
+    release.set()
+    slow.join(5)
+    assert cache.read('alerts')['fetched_at'] == 1000

@@ -8,11 +8,13 @@ start, not that none is under way.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import shutil
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
@@ -62,7 +64,7 @@ class OwnService:
             return None
         try:
             value = self._health(str(url).rstrip('/'))
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             return Availability('offline', 'Its own service did not answer.')
         if value.get('ok') is not True:
             return Availability('offline', 'Its own service answered that it is not well.')
@@ -106,16 +108,18 @@ class AvailabilityChecker:
         self._lock = threading.Lock()
         self._cached: tuple[float, dict[str, Availability]] | None = None
 
+    def _answer(self, card: dict) -> Availability | None:
+        return next((a for a in (rule.check(card) for rule in self._rules) if a), None)
+
     def __call__(self, cards: list[dict]) -> dict[str, Availability]:
         with self._lock:
             now = self._clock()
             if self._cached and now - self._cached[0] < CACHE_SECONDS:
                 return self._cached[1]
-            found = {}
-            for card in cards:
-                answer = next((a for a in (rule.check(card) for rule in self._rules) if a), None)
-                if answer and card.get('name'):
-                    found[card['name']] = answer
+            named = [card for card in cards if card.get('name')]
+            with ThreadPoolExecutor(max_workers=8) as pool:   # one slow service must not add to the others' wait
+                answers = list(pool.map(self._answer, named))
+            found = {card['name']: answer for card, answer in zip(named, answers) if answer}
             self._cached = (now, found)
             return found
 

@@ -15,7 +15,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-from monitoring import agent_bridge_poll, model_registry, worker_lanes, worker_supervisor
+from monitoring import agent_bridge_poll, model_registry, request_privacy, worker_lanes, worker_supervisor
 from monitoring.supervisor_contracts import ITaskLedgerReader
 from monitoring.supervisor_sources import (AdwRunLedgerReader, FileLedgerReader, GatewayAwareLedgerReader,
                                            PostOfficeLedgerReader)
@@ -103,8 +103,9 @@ def _gateway_watch(read: Callable[[], dict] | None) -> dict | None:
     if not isinstance(raw, dict) or not isinstance(raw.get("alerts"), list):
         return {"ok": False, "error": "gateway alerts reply was malformed"}
     keep = ("alert_id", "kind", "task_id", "severity", "problem", "recommended_action", "duration", "acknowledged")
+    shown = [request_privacy.shield_alert(alert) for alert in raw["alerts"][:50] if isinstance(alert, dict)]
     return {"ok": True, "checked_at": raw.get("checked_at"), "unacknowledged": raw.get("unacknowledged", 0),
-            "alerts": [{key: alert.get(key) for key in keep} for alert in raw["alerts"][:50] if isinstance(alert, dict)],
+            "alerts": [{key: alert.get(key) for key in keep} for alert in shown],
             "workers": raw.get("workers") if isinstance(raw.get("workers"), list) else []}
 
 

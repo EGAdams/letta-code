@@ -44,6 +44,10 @@ KIND_TITLES = {
 }
 
 
+def _rows(value: Any) -> list[dict]:
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
 class GatewayAlertSource:
     """Satisfies receptionist_alerts.IAlertSource."""
 
@@ -79,10 +83,7 @@ class GatewayAlertSource:
             return {'ok': False, 'reachable': True, 'alerts': [], 'error': f'{type(exc).__name__}'}
         if not isinstance(payload, dict) or not isinstance(payload.get('alerts'), list):
             return {'ok': False, 'reachable': True, 'alerts': [], 'error': 'malformed gateway alerts reply'}
-        requests = payload.get('requests') if isinstance(payload.get('requests'), dict) else {}
-        own = request_privacy.own_request_ids(
-            [*(requests.get('open') or []), *(requests.get('recently_closed') or [])])
-        cards = [self._card(request_privacy.shield_alert(a, own)) for a in payload['alerts']
+        cards = [self._card(request_privacy.shield_alert(a)) for a in payload['alerts']
                  if isinstance(a, dict) and a.get('alert_id') and not a.get('acknowledged')]
         return {'ok': True, 'reachable': True, 'alerts': cards}
 
@@ -103,7 +104,7 @@ class GatewayAlertSource:
             return {'available': False, 'reason': 'malformed gateway alerts reply'}
         requests = payload.get('requests')
         watch = payload.get('watch') if isinstance(payload.get('watch'), dict) else {}
-        alerts = [a for a in payload.get('alerts') or [] if isinstance(a, dict)]
+        alerts = _rows(payload.get('alerts'))
         out: dict[str, Any] = {
             'available': isinstance(requests, dict),
             'reason': '' if isinstance(requests, dict) else 'this gateway does not supervise requests yet',
@@ -117,7 +118,7 @@ class GatewayAlertSource:
         }
         if isinstance(requests, dict):
             for key in ('open', 'recently_closed'):
-                out[key] = [request_privacy.for_dashboard(r) for r in requests.get(key) or [] if isinstance(r, dict)]
+                out[key] = [request_privacy.for_dashboard(r) for r in _rows(requests.get(key))]
             out['thresholds'] = requests.get('thresholds') if isinstance(requests.get('thresholds'), dict) else {}
         return out
 

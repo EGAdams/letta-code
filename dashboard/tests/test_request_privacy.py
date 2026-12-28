@@ -50,20 +50,40 @@ def test_the_owner_list_can_be_configured(monkeypatch):
     assert privacy.is_own(request('def')) and not privacy.is_own(request(EG))
 
 
-def alert(kind='request_blocked', problem='p', **details):
-    return {'kind': kind, 'problem': f'{SECRET} {problem}', 'recommended_action': SECRET, 'details': details}
+def alert(owner=EG, kind='request_blocked', **changes):
+    return {'alert_id': 'al_1', 'kind': kind, 'owner_ref': owner, 'severity': 'warning', 'problem': SECRET,
+            'recommended_action': SECRET, 'details': {'error': SECRET}, 'a_field_added_later': SECRET, **changes}
 
 
-def test_alerts_keep_their_words_only_for_egs_requests():
+def test_alerts_keep_their_words_only_when_the_gateway_says_they_are_egs():
     def hidden(value):
-        return SECRET not in json.dumps(privacy.shield_alert(value, {OWN_ID}))
-    assert not hidden(alert(request_id=OWN_ID))
-    assert hidden(alert(request_id=DAD_ID))
-    assert hidden(alert(request_id=OWN_ID, problem=f'see {DAD_ID}'))
-    assert hidden(alert())                                      # a request alert that names none
-    assert hidden(alert(kind='task_failed', problem=DAD_ID))
-    assert not hidden(alert(kind='request_watch_error'))
-    assert not hidden({'kind': 'task_failed', 'problem': SECRET, 'details': None})
+        return SECRET not in json.dumps(privacy.shield_alert(value))
+    unmarked = alert(kind='task_failed', task_id='t_1')
+    del unmarked['owner_ref']
+    for value in (alert(DAD), alert(DAD, 'device_task_failed', task_id='t_1'), alert('', 'task_failed'), unmarked,
+                  alert([EG]), alert({'a': EG}), alert('', 'a_kind_added_later'), alert(DAD, 'worker_silent'),
+                  alert('', 'worker_silent', task_id='t_1'),
+                  alert('', 'request_watch_error', details={'request_id': DAD_ID})):
+        assert hidden(value), value
+    for value in (alert(), alert(kind='task_failed', task_id='t_1'), alert('', 'worker_silent'),
+                  alert('', 'request_watch_error', details=None)):
+        assert not hidden(value), value
+    kept = privacy.shield_alert(alert(DAD, details={'request_id': DAD_ID, 'human_action': True, 'title': SECRET}))
+    assert kept['alert_id'] == 'al_1' and kept['details'] == {'request_id': DAD_ID, 'human_action': True}
+
+
+def failure(owner=DAD):
+    return {'kind': 'task_failed', 'task_id': 't_1', 'owner_ref': owner, 'agent': 'codex', 'error': SECRET,
+            'problem': SECRET, 'recommended_action': SECRET, 'client': SECRET, 'workspace': SECRET, 'failed_at': 5}
+
+
+def test_a_foreign_failure_reaches_neither_page_with_its_words():
+    class Reader:
+        def get(self, path, token):
+            return {'failures': [failure(), failure(None), failure(EG)]}
+    foreign, unmarked, own = sources.GATEWAY_SOURCES['failures'][1](Reader())
+    assert SECRET not in json.dumps([foreign, unmarked]) and own['error'] == SECRET
+    assert (foreign['agent'], foreign['failed_at'], foreign['error']) == ('codex', 5, privacy.WITHHELD)
 
 
 def test_the_reader_behind_agent_progress_never_holds_foreign_words():
@@ -74,8 +94,7 @@ def test_the_reader_behind_agent_progress_never_holds_foreign_words():
 
 
 def test_the_alert_strip_and_supervision_are_shielded(tmp_path):
-    payload = {'alerts': [{'alert_id': 'al_1', 'severity': 'warning', **alert(request_id=DAD_ID)},
-                          {'alert_id': 'al_2', 'severity': 'warning', **alert(request_id=OWN_ID)}],
+    payload = {'alerts': [alert(DAD, 'device_task_failed', task_id='t_1'), alert(alert_id='al_2')],
                'requests': {'open': [request(DAD, request_id=DAD_ID), request(title='EG work', next_action='')],
                             'recently_closed': [request(DAD, request_id=DAD_ID)]}}
     (tmp_path / 'token').write_text('x')
@@ -88,3 +107,14 @@ def test_the_alert_strip_and_supervision_are_shielded(tmp_path):
     supervised = source.supervision(opener=opener)
     assert supervised['open'][1]['title'] == 'EG work'
     assert SECRET not in json.dumps([supervised['open'][0], supervised['recently_closed']])
+
+
+def test_a_malformed_reply_is_survived(tmp_path):
+    (tmp_path / 'token').write_text('x')
+    source = gateway_alerts.GatewayAlertSource('https://gw.example/v1/', tmp_path / 'token', tmp_path / 'token')
+    for payload in ({'alerts': [], 'requests': {'open': 5}}, {'alerts': 5, 'requests': {'open': 'x'}},
+                    {'alerts': [alert([1])], 'requests': {'open': [request(['x']), request({'a': 1}), 7]}}):
+        def opener(_request, timeout=None, body=payload):
+            return io.BytesIO(json.dumps(body).encode())
+        source.alerts(opener=opener)
+        assert SECRET not in json.dumps(source.supervision(opener=opener))
