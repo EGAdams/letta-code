@@ -168,7 +168,8 @@ export function renderAssignForm(card) {
 </form>`;
 }
 
-export function renderOtherBlocked(rows = []) {
+export function renderOtherBlocked(rows) {
+  if (!rows) return "<p>Unknown: requests could not be read.</p>";
   if (!rows.length) return "<p>None.</p>";
   return `<ul>${rows.map(renderBlocker).join("")}</ul>`;
 }

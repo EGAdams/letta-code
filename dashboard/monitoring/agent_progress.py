@@ -42,9 +42,12 @@ CREDENTIAL = re.compile(
     r'(?i)bearer\s+\S{6,}'
     r'|(token|passwd|password|passphrase|secret|api[_-]?key|authorization|cookie)[\w-]*["\']?\s*[:=]\s*\S'
     r'|\b(sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{10,}'
+    r'|--?(?:password|passwd|token|secret|api[_-]?key)[ =]\S+'
+    r'|(?:token|passwd|password|passphrase|secret|api[_-]?key)\s+(?=[^\s]*\d)[^\s]{6,}'
     r'|-----BEGIN [A-Z ]*PRIVATE KEY')
 WITHHELD = '[line withheld: it may contain a credential]'
 MASKS = [
+    (re.compile(r'\b[0-9a-fA-F]{32,}\b'), '[redacted]'),
     (re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+'), '[email]'),
     (re.compile(r'\b(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{32,}\b'),
      '[redacted]'),
@@ -200,7 +203,7 @@ def _history(name: str, rows: list, failures: list, live: set, queue_complete: b
         task_id, status = row.get('id'), row.get('status')
         if task_id in live:
             continue
-        error = redact(row.get('error'))
+        error = str(row.get('error') or '')
         if status not in ENDED:
             if not queue_complete:
                 continue
@@ -212,11 +215,12 @@ def _history(name: str, rows: list, failures: list, live: set, queue_complete: b
         if failure.get('agent') != name or failure.get('task_id') in live:
             continue
         history[failure['task_id']] = {'task_id': failure['task_id'], 'state': 'failed',
-                                       'at': failed_at(failure), 'error': redact(failure.get('error')),
+                                       'at': failed_at(failure), 'error': str(failure.get('error') or ''),
                                        'adw_ids': adw_ids(failure.get('error'))}
     ordered = sorted(history.values(), key=lambda h: h['at'] or 0, reverse=True)[:HISTORY_ROWS]
     for item in ordered:
         item['error_class'] = classify_error(item['error']) if item['state'] == 'failed' else ''
+        item['error'] = redact(item['error']) if item['error'] else ''
         if name in PRIVATE_AGENTS and item['error']:
             item['error'] = 'details hidden (private work)'
     return ordered
@@ -323,7 +327,7 @@ def build_board(inputs: Inputs, now: float) -> dict:
                       if (r.get('blocked_owner') or r.get('responsible') or '') not in {c['name'] for c in cards}]
     return {'ok': True, 'generated_at': now, 'summary': summary, 'sources': sources, 'agents': cards,
             'requests_complete': bool((inputs.requests.get('value') or {}).get('complete')),
-            'other_blocked': waiting_people}
+            'other_blocked': waiting_people if requests_known else None}
 
 
 def console(inputs_ledger: list | None, failures: list, agent: str, after: float = 0.0) -> dict:

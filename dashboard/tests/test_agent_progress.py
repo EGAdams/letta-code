@@ -159,7 +159,8 @@ def test_every_step_phase_is_hidden_for_private_agents(phase):
 
 @pytest.mark.parametrize('text', [
     'Authorization: Bearer abcdefgh1234', 'access_token=zzz999', 'CLIENT_SECRET=zzz999', 'DB_PASSWORD: zzz999',
-    '{"password": "zzz999"}', 'card 4111 1111 1111 1111', 'card 3782-822463-10005'])
+    '{"password": "zzz999"}', 'card 4111 1111 1111 1111', 'card 3782-822463-10005',
+    'token ' + 'a1' * 32, 'mysql --password zzz999', 'password zzz999'])
 def test_credentials_and_card_numbers_never_pass(text):
     out = ap.redact(text)
     assert not any(leak in out for leak in ('abcdefgh1234', 'zzz999', '1111', '822463'))
@@ -173,6 +174,16 @@ def test_stale_check_ins_never_turn_agents_offline_or_stalled():
     board = ap.build_board(inputs([task('t_a', 'dad-codex')], workers=src(WORKERS, True, 'x')), NOW)
     assert cards(board)['dad-codex']['status'] == 'running'
     assert cards(board)['codex']['status'] == 'unknown'
+
+
+def test_a_withheld_error_is_classed_by_what_it_said():
+    failure = {'agent': 'codex', 'task_id': 't_f', 'failed_at': 5, 'error': 'connection refused, password=zzz999'}
+    item = cards(ap.build_board(inputs(failures=src([failure])), NOW))['codex']['history'][0]
+    assert item['error'] == ap.WITHHELD and item['error_class'] == 'Machine unavailable'
+
+
+def test_unread_requests_leave_the_waiting_list_unknown():
+    assert ap.build_board(inputs(requests=src(None, True, 'x')), NOW)['other_blocked'] is None
 
 
 def test_failures_are_dated_when_they_failed():

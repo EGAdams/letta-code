@@ -57,11 +57,16 @@ export function createAgentProgress({
               .filter((c) => c.root.open && c.consoleBox.open)
               .map((c) => this.readConsole(c)),
           );
+          // Its own failure says nothing about the cards, so it greys none.
           if ((this.board.assignments || []).some((a) => !isEnded(a.state))) {
-            const status = await http.getJSON(`${BOARD_URL}/assignments`);
-            part("assignments").innerHTML = renderAssignments(
-              status.assignments,
-            );
+            const status = await http
+              .getJSON(`${BOARD_URL}/assignments`)
+              .catch(() => null);
+            if (status) {
+              part("assignments").innerHTML = renderAssignments(
+                status.assignments,
+              );
+            }
           }
         } catch (error) {
           const last = this.board
@@ -83,7 +88,7 @@ export function createAgentProgress({
       part("summary").innerHTML = renderSummary(board.summary);
       part("sources").innerHTML = renderSources(board);
       part("assignments").innerHTML = renderAssignments(board.assignments);
-      part("other-count").textContent = String(board.other_blocked.length);
+      part("other-count").textContent = String(board.other_blocked?.length ?? "unknown");
       part("other").innerHTML = renderOtherBlocked(board.other_blocked);
       board.agents.forEach((card, index) => {
         const nodes = cards.get(card.name) || this.create(card);
@@ -175,8 +180,11 @@ export function createAgentProgress({
         if (!reply.lines.length) return;
         nodes.after = Math.max(nodes.after, reply.lines.at(-1).at);
         nodes.lines = mergeLines(nodes.lines, reply.lines).slice(-CONSOLE_KEEP);
+        const text = consoleText(nodes.lines);
+        // Rewriting unchanged text would wipe a selection being copied.
+        if (nodes.pre.textContent === text) return;
         const top = nodes.pre.scrollTop;
-        nodes.pre.textContent = consoleText(nodes.lines);
+        nodes.pre.textContent = text;
         nodes.pre.scrollTop = nodes.follow.checked ? nodes.pre.scrollHeight : top;
       } catch (error) {
         nodes.pre.textContent = `${consoleText(nodes.lines)}\n(console could not be refreshed: ${error.message})`;
