@@ -15,6 +15,11 @@ class ReusableHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    # Connections waiting to be accepted. With the stdlib's 5, the host's
+    # ListenOverflows count rose by 475 during one page load, and each overflow
+    # costs the browser about a 1 s retry. 128 absorbs much larger bursts.
+    request_queue_size = 128
+
     # A handler that never finishes a blocking read/write leaves its thread
     # and socket stuck forever -- observed in production as 381 live handler
     # threads and 269+ sockets stuck in CLOSE-WAIT after a few hours, which
