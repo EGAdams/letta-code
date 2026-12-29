@@ -117,3 +117,30 @@ def test_supervision_from_an_older_gateway_is_unavailable_not_empty(tmp_path):
 def test_supervision_without_a_token_says_so(tmp_path):
     out = GatewayAlertSource('https://gw.example/v1', tmp_path / 'missing', tmp_path / 'c').supervision()
     assert out == {'available': False, 'reason': 'no worker token on this machine'}
+
+
+def test_failure_speech_uses_only_visible_metadata(tmp_path, monkeypatch):
+    monkeypatch.setenv('BRIDGE_OWN_OWNER_REFS', 'mine')
+    alert = dict(alert_id='a', kind='task_crashed', owner_ref='mine', task_id='t_1234567890abcdef',
+                 problem='Full error', details=dict(operation='inspect', agent='codex', machine='lab',
+                 error='lease expired\ntrace', adw_id='adw-123456789', n8n_execution_id='987654321'))
+    def opener(request, timeout=None):
+        return _Response(json.dumps({'alerts': [alert]}).encode())
+
+    source = _source(tmp_path)
+    card = source.alerts(opener=opener)['alerts'][0]
+    assert card['speech'] == 'Bridge, inspect failed. Agent codex, host lab. Reason lease expired. Task ID ending abcdef.'
+    assert card['task_id'] == alert['task_id']
+    assert alert['task_id'] in card['spoken']
+    assert 'adw-123456789' in card['spoken'] and '987654321' in card['spoken']
+    alert['owner_ref'] = 'other'
+    private = source.alerts(opener=opener)['alerts'][0]
+    assert 'Agent unknown, host unknown' in private['speech']
+    assert 'adw-123456789' not in str(private)
+
+
+def test_missing_failure_fields_and_worker_silence():
+    speech = GatewayAlertSource._card(dict(alert_id='a', kind='task_failed'))['speech']
+    assert 'Reason unknown. Task ID ending unknown.' in speech
+    silent = dict(alert_id='b', kind='worker_silent', details={'worker': "Worker 'lab' (takes every task)"})
+    assert GatewayAlertSource._card(silent)['speech'] == "Bridge, Worker 'lab' stopped checking in."

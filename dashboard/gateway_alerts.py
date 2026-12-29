@@ -33,6 +33,8 @@ KIND_TITLES = {
     'task_running_too_long': 'a task has run too long',
     'task_worker_lost': 'a running task lost its worker',
     'task_retried': 'a task is being retried',
+    'task_failed': 'a task failed',
+    'task_rejected': 'a worker refused a task',
     'task_crashed': 'a task crashed',
     'device_task_failed': 'a print or scan failed',
     'print_unconfirmed': 'a print was never confirmed',
@@ -42,6 +44,31 @@ KIND_TITLES = {
     'status_loop': 'status checks are repeating with no action taken',
     'request_watch_error': 'request supervision hit an error',
 }
+
+
+def _brief(value: Any, limit: int = 40) -> str:
+    if not isinstance(value, str):
+        return ''
+    line = ' '.join(value.strip().split('\n', 1)[0].split())
+    line = re.sub(r'\b(?:t_|rq_|adw[-_]|n8n[-_])\S+|\b[0-9a-f]{12,}\b', 'ID', line, flags=re.I)
+    return line if len(line) <= limit else line[:limit].rpartition(' ')[0] or line[:limit]
+
+
+def _failure_speech(alert: dict, details: dict) -> str:
+    name = next((text for key in ('task_name', 'request_title', 'operation')
+                 if (text := _brief(details.get(key)))), 'unnamed task')
+    agent = _brief(details.get('agent')) or 'unknown'
+    host = _brief(details.get('machine')) or _brief(details.get('host'))
+    if not host or host == 'an unrecorded worker':
+        host = 'unknown'
+    reason = _brief(details.get('error'), 72)
+    if not reason or reason == 'no reason recorded':
+        reason = 'unknown'
+    match = re.fullmatch(r't_([0-9a-f]{6,24})', str(alert.get('task_id')))
+    suffix = match[1][-6:] if match else 'unknown'
+    outcome = 'refused' if alert['kind'] == 'task_rejected' else 'failed'
+    return (f'Bridge, {name} {outcome}. Agent {agent}, host {host}. '
+            f'Reason {reason.rstrip(".")}. Task ID ending {suffix}.')
 
 
 def _rows(value: Any) -> list[dict]:
@@ -130,7 +157,18 @@ class GatewayAlertSource:
         subject = details.get('request_id') or alert.get('task_id') or ''
         short_id = re.fullmatch(r'(rq|t)_([0-9a-f]{6,24})', str(subject))
         speech = f'Bridge alert: {what}.'
-        if short_id:
+        diagnostic = f"{alert.get('problem', '')} {alert.get('recommended_action', '')}".strip()
+        if alert.get('kind') in ('task_failed', 'task_rejected', 'task_crashed', 'device_task_failed'):
+            speech = _failure_speech(alert, details)
+            ids = [f'{key}={details[key]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id') if details.get(key)]
+            if alert.get('task_id') and str(alert['task_id']) not in diagnostic:
+                ids.insert(0, f"task_id={alert['task_id']}")
+            if ids:
+                diagnostic += ' ' + ' '.join(ids)
+        elif alert.get('kind') == 'worker_silent':
+            worker = _brief(details.get('worker')) or 'Unknown worker'
+            speech = f"Bridge, {worker.split(' (')[0]} stopped checking in."
+        elif short_id:
             label = 'Request' if short_id[1] == 'rq' else 'Task'
             spoken_id = f'{label} {short_id[2][:6]}'
             if details.get('human_action') is True:
@@ -142,7 +180,7 @@ class GatewayAlertSource:
                 'severity': severity,
                 'title': f'Star Trek Bridge: {what}' + ('' if severity == 'notice' else f' ({severity.upper()})'),
                 'speech': speech,
-                'spoken': f"{alert.get('problem', '')} {alert.get('recommended_action', '')}".strip()}
+                'spoken': diagnostic}
 
     def acknowledge_alerts(self, ids: list[str] | None, timeout: float = 8,
                            opener=urllib.request.urlopen) -> dict[str, Any]:
