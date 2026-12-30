@@ -16,10 +16,12 @@ BUILT="$(mktemp -d)"
 trap 'rm -rf "$BUILT"' EXIT
 OBSERVER=js/abstract/conversation_latency_observer
 node "$TSC" -p "$OBSERVER" --outDir "$BUILT"
-for made in "$BUILT"/*; do
-  cmp "$made" "$OBSERVER/dist/$(basename "$made")" || {
-    echo "$OBSERVER/dist is missing or out of date; run: node $TSC -p $OBSERVER" >&2; exit 1; }
-done
+# The commit hook reformats dist, so compare what the code is, not how it is laid out.
+bun build "$BUILT/index.js" --minify > "$BUILT/fresh.min"
+bun build "$OBSERVER/dist/index.js" --minify > "$BUILT/committed.min" || {
+  echo "$OBSERVER/dist is missing or broken; run: node $TSC -p $OBSERVER" >&2; exit 1; }
+cmp "$BUILT/fresh.min" "$BUILT/committed.min" || {
+  echo "$OBSERVER/dist is out of date; run: node $TSC -p $OBSERVER" >&2; exit 1; }
 
 # Every module a page loads must be in Git and not empty, or the release works on this machine only.
 python3 scripts/check_module_graph.py
