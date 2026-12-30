@@ -18,6 +18,7 @@ from monitoring.task_truth import epoch, is_open
 WORKER_QUIET_SECONDS = 120
 CONSOLE_LINES = 100
 HISTORY_ROWS = 8
+SUPERVISOR_WORKING_SECONDS = 120   # work is over sooner than health changes
 SUPERVISOR_OLD_SECONDS = 300   # a health read is refreshed each minute the page is open; an older one is not evidence
 
 #: machines.json key -> (label, how that machine's worker names itself)
@@ -281,13 +282,13 @@ def _supervisor_card(observed: dict, now: float) -> dict:
         line = ''    # not her own summary but the failed read's error output
     reasons = [_supervisor_reason(r, private) for r in observed.get('reasons') or []]
     why = '. '.join(x for x in (redact(line), '; '.join(reasons)) if x) or redact(observed.get('reason')) or 'Its state is not known.'
-    old = read_at is not None and now - read_at > SUPERVISOR_OLD_SECONDS
+    old = read_at is not None and now - read_at > (SUPERVISOR_WORKING_SECONDS if awake else SUPERVISOR_OLD_SECONDS)
     if old:
         status, color, awake = 'unknown', 'gray', None
         why = f'The last status read is {int((now - read_at) // 60)} minutes old, so its state now is not known. It said: {why}'
     else:
         status = ('running' if awake is True else 'idle' if awake is False
-                  else 'offline' if observed.get('state') == 'unreachable' else 'unknown')
+                  else 'offline' if observed.get('offline') is True else 'unknown')
         color = {'red': 'red', 'yellow': 'yellow', 'yellow_blink': 'yellow'}.get(colour, 'green' if awake else 'gray')
     return {
         'name': observed['name'], 'display_name': observed['label'], 'role': observed.get('role') or 'Supervisor',

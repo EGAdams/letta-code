@@ -145,8 +145,11 @@ def test_red_gives_its_reason_and_is_offline_only_when_the_machine_did_not_answe
     gave_up = supervisor_card(colour='red', reasons=['sheila: the supervisor gave up; it needs a person'])
     assert (gave_up['status'], gave_up['color'], gave_up['attention']) == ('idle', 'red', True)
     assert 'gave up' in gave_up['why']
-    away = supervisor_card(colour='red', state='unreachable', awake=None, reasons=['the machine does not answer'])
+    away = supervisor_card(colour='red', state='unreachable', offline=True, awake=None, reasons=['the machine does not answer'])
     assert (away['status'], away['color']) == ('offline', 'red') and 'does not answer' in away['why']
+    for mark in ({}, {'offline': False}):
+        failed = supervisor_card(colour='red', state='unreachable', awake=None, reasons=['no answer'], **mark)
+        assert (failed['status'], failed['attention']) == ('unknown', True), 'only a failed connection is offline'
     unread = supervisor_card(colour='red', state='', awake=None, line='the status read could not start: x', reasons=[])
     assert unread['status'] == 'unknown' and 'could not start' in unread['why']
 
@@ -155,6 +158,9 @@ def test_an_old_status_read_is_not_evidence_of_work_now():
     card = supervisor_card(awake=True, queued_todos=2, read_at=NOW - 3600)
     assert (card['status'], card['awake'], card['queued_todos']) == ('unknown', None, None)
     assert '60 minutes old' in card['why']
+    assert supervisor_card(awake=True, read_at=NOW - 119)['status'] == 'running'
+    assert supervisor_card(awake=True, read_at=NOW - 130)['status'] == 'unknown'
+    assert supervisor_card(read_at=NOW - 130)['status'] == 'idle'
 
 
 def test_queued_todos_are_a_count_and_an_unread_count_is_not_zero():
@@ -174,6 +180,7 @@ def test_supervisors_are_not_counted_as_agents_and_share_the_agents_machine_name
 @pytest.mark.parametrize('row', [
     seen(reasons=['watchdog: unit:cashy-agent failed: reading the letter from Bob']),
     seen('DAD', reasons=['watchdog: watch failed: reading the letter from Bob']),
+    seen(awake=None, line='no answer: cashy-agent: the letter from Bob', reasons=['no answer from the status read']),
     seen('DAD', awake=None, line='no answer: reading the letter from Bob', reasons=['no answer from the status read'])])
 def test_a_supervisors_reason_does_not_quote_private_work(row):
     card = cards(ap.build_board(inputs(supervisors=[dict(row, colour='red')]), NOW))[row['name']]
@@ -233,6 +240,13 @@ def test_private_agents_show_no_step_text():
     assert 'Bob' not in ap.console(rows, [], 'dad-codex', listed=LISTED)['lines'][0]['message']
     board = ap.build_board(inputs([task('t_a', 'dad-codex')], rows=rows), NOW)
     assert 'Bob' not in json.dumps(board)
+
+
+def test_cashy_bati_is_private_even_when_registered():
+    rows = [{'id': 't_a', 'agent': 'cashy-bati', 'events': [event(1, 'progress', 'reading the letter from Bob')]}]
+    assert 'Bob' not in json.dumps(ap.console(rows, [], 'cashy-bati', listed={'cashy-bati'}))
+    board = ap.build_board(inputs([task('t_a', 'cashy-bati')], agents=[agent('cashy-bati')], rows=rows), NOW)
+    assert 'Bob' not in json.dumps(board) and cards(board)['cashy-bati']['private'] is True
 
 
 @pytest.mark.parametrize('phase', ['tool', 'tool_error', 'session', 'error', 'progress'])

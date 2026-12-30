@@ -119,7 +119,7 @@ export function createAgentProgress({
         cards.delete(name);
       }
       this.applyFilters();
-      this.fillMachines(board.agents);
+      this.fillMachines(board.agents.filter((a) => !a.supervisor));
     },
 
     // Nothing old may stay green: until a refresh succeeds, states are unknown.

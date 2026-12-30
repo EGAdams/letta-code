@@ -170,22 +170,44 @@ describe("agent progress polling", () => {
     release();
   });
 
-  test("a failed refresh stops saying a supervisor is working", async () => {
-    const node = () => {
-      const parts = new Map();
-      return {
-        dataset: {},
-        style: {},
-        classList: { contains: () => true },
-        addEventListener() {},
-        appendChild() {},
-        querySelectorAll: () => [],
-        querySelector: (key) => {
-          if (!parts.has(key)) parts.set(key, node());
-          return parts.get(key);
-        },
-      };
+  const node = () => {
+    const parts = new Map();
+    return {
+      dataset: {},
+      style: {},
+      classList: { contains: () => true },
+      addEventListener() {},
+      appendChild() {},
+      querySelectorAll: () => [],
+      querySelector: (key) => {
+        if (!parts.has(key)) parts.set(key, node());
+        return parts.get(key);
+      },
     };
+  };
+
+  test("the machine filter offers the agents' machines only", async () => {
+    const view = node();
+    const agents = [
+      card(),
+      card({
+        name: "supervisor:request",
+        supervisor: true,
+        running: [],
+        machine_label: "unknown computer",
+      }),
+    ];
+    const agp = createAgentProgress({
+      doc: { getElementById: () => view, createElement: node },
+      http: { getJSON: async () => ({ generated_at: 100, agents }) },
+    });
+    await agp.refresh();
+    const select = view.querySelector('[data-ap="machine"]');
+    expect(select.innerHTML).toContain("SQMC");
+    expect(select.innerHTML).not.toContain("unknown computer");
+  });
+
+  test("a failed refresh stops saying a supervisor is working", async () => {
     const view = node();
     const root = node();
     const working = card({ supervisor: true, running: [], awake: true });

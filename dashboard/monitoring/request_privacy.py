@@ -18,7 +18,7 @@ from typing import Any
 
 #: Their work touches mail, notes or another person's computer: their words stay off Agent Progress.
 PRIVATE_AGENTS = {'dad-codex', 'dad-email', 'dad-notes', 'dad-computer', 'cashy-dad', 'shiori', 'yolanda',
-                  'notes', 'chatgpt-relay', 'android-photos', 'cashy', 'cashy-r46', 'statement-specialist',
+                  'notes', 'chatgpt-relay', 'android-photos', 'cashy', 'cashy-bati', 'cashy-r46', 'statement-specialist',
                   'dad-chatgpt-bridge'}
 
 #: EG's own connections, as the gateway's RequestWatch marks them. Hashes, not ids or secrets.
