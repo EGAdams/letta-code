@@ -12,12 +12,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from monitoring.agent_availability import Availability
-from monitoring.request_privacy import PRIVATE_AGENTS
+from monitoring.request_privacy import PRIVATE_AGENTS, is_private_agent
 from monitoring.task_truth import epoch, is_open
 
 WORKER_QUIET_SECONDS = 120
 CONSOLE_LINES = 100
 HISTORY_ROWS = 8
+SUPERVISOR_OLD_SECONDS = 300   # a health read is refreshed each minute the page is open; an older one is not evidence
 
 #: machines.json key -> (label, how that machine's worker names itself)
 MACHINES = {
@@ -29,6 +30,8 @@ MACHINES = {
 #: r46-terminal is served by Rosemary46's worker but is not listed in machines.json.
 EXTRA_MACHINE_AGENTS = {'r46-terminal': 'rosemary46'}
 UNKNOWN_MACHINE = 'unknown computer'
+#: What the machine supervisors call each machine -> the label its agents' cards use.
+SUPERVISED_MACHINES = {'SQMC': 'SQMC', 'BATI': 'BATI', 'R46': 'R46', 'DAD': "Dad's computer"}
 #: Registry entries that are clients or plumbing, not agents that run assignments.
 NOT_AGENTS = {'request-supervisor', 'claude-code', 'toyota-bridge', 'sydney-bridge', 'chatgpt-bridge',
               'dad-chatgpt-bridge', 'post-office'}
@@ -107,6 +110,7 @@ class Inputs:
     local_agents: list = field(default_factory=list)
     machines: dict = field(default_factory=dict)
     availability: dict = field(default_factory=dict)   # name -> agent_availability.Availability
+    supervisors: list[dict] = field(default_factory=list)  # published supervisor observations
 
 
 def machine_of(name: str, machines: dict, otherwise: str = 'sqmc') -> str:
@@ -258,6 +262,45 @@ def _status(agent: dict, tasks: list, queue_known: bool, heartbeat: float | None
     return 'idle', 'gray', 'No assignment. Worker reachable; provider login not checked.'
 
 
+def _supervisor_reason(text: Any, private: bool) -> str:
+    """A watchdog finding quotes what it found; about private work only its target and state are kept."""
+    out = str(text or '')
+    parts = out.split(': ', 2)
+    if len(parts) == 3 and parts[0] == 'watchdog' and (private or is_private_agent(out)):
+        return f'{parts[0]}: {parts[1]}: details hidden (private work)'
+    return redact(out)
+
+
+def _supervisor_card(observed: dict, now: float) -> dict:
+    """Health says how a supervisor is, never that it is working: only `awake`, its held run lock, says that."""
+    colour, read_at = observed.get('colour'), epoch(observed.get('read_at'))
+    private = observed.get('machine') == 'DAD'
+    awake = observed.get('awake')
+    line = str(observed.get('line') or '')
+    if awake is None and (private or is_private_agent(line)):
+        line = ''    # not her own summary but the failed read's error output
+    reasons = [_supervisor_reason(r, private) for r in observed.get('reasons') or []]
+    why = '. '.join(x for x in (redact(line), '; '.join(reasons)) if x) or redact(observed.get('reason')) or 'Its state is not known.'
+    old = read_at is not None and now - read_at > SUPERVISOR_OLD_SECONDS
+    if old:
+        status, color, awake = 'unknown', 'gray', None
+        why = f'The last status read is {int((now - read_at) // 60)} minutes old, so its state now is not known. It said: {why}'
+    else:
+        status = ('running' if awake is True else 'idle' if awake is False
+                  else 'offline' if observed.get('state') == 'unreachable' else 'unknown')
+        color = {'red': 'red', 'yellow': 'yellow', 'yellow_blink': 'yellow'}.get(colour, 'green' if awake else 'gray')
+    return {
+        'name': observed['name'], 'display_name': observed['label'], 'role': observed.get('role') or 'Supervisor',
+        'operations': [], 'workspaces': [], 'write_workspaces': [], 'on_bridge': False, 'model': '',
+        'machine': observed.get('machine') or UNKNOWN_MACHINE,
+        'machine_label': SUPERVISED_MACHINES.get(observed.get('machine'), UNKNOWN_MACHINE),
+        'private': private, 'status': status, 'color': color, 'why': why, 'heartbeat_at': read_at,
+        'running': [], 'queued': [], 'blockers': [], 'blocker_count': 0, 'history': [],
+        'attention': color in ('red', 'yellow'), 'supervisor': True, 'awake': awake,
+        'queued_todos': None if old else observed.get('queued_todos'), 'source': observed.get('source') or 'unknown',
+    }
+
+
 ORDER = {'stalled': 0, 'running': 1, 'queued': 2, 'ready': 3, 'idle': 4, 'offline': 5, 'restricted': 6, 'unknown': 7}
 
 
@@ -303,7 +346,9 @@ def build_board(inputs: Inputs, now: float) -> dict:
             'blockers': blockers[:10], 'blocker_count': len(blockers), 'history': history,
             'attention': status == 'stalled' or bool(blockers) or bool(history and history[0]['state'] == 'failed'),
         })
-    cards.sort(key=lambda c: (ORDER[c['status']], not c['attention'], c['display_name'].lower()))
+    # Supervisors are not agents that take tasks, so the counts and owners below leave them out.
+    shown = cards + [_supervisor_card(observed, now) for observed in inputs.supervisors]
+    shown.sort(key=lambda c: (ORDER.get(c['status'], len(ORDER)), not c['attention'], c['display_name'].lower()))
 
     requests_known = inputs.requests.get('value') is not None
     blocked = [r for r in requests if r.get('phase') == 'blocked']
@@ -337,7 +382,7 @@ def build_board(inputs: Inputs, now: float) -> dict:
                     'error': inputs.supervisor.get('reason') or ''})
     waiting_people = [_request_brief(r) for r in blocked
                       if (r.get('blocked_owner') or r.get('responsible') or '') not in {c['name'] for c in cards}]
-    return {'ok': True, 'generated_at': now, 'summary': summary, 'sources': sources, 'agents': cards,
+    return {'ok': True, 'generated_at': now, 'summary': summary, 'sources': sources, 'agents': shown,
             'requests_complete': bool((inputs.requests.get('value') or {}).get('complete')),
             'other_blocked': waiting_people if requests_known else None}
 

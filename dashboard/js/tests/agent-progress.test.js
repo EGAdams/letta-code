@@ -4,6 +4,7 @@ import {
   consoleText,
   renderAssignForm,
   renderBody,
+  renderHeader,
   renderSummary,
 } from "../abstract/agent-progress-render.js";
 import {
@@ -63,6 +64,32 @@ describe("agent progress rendering", () => {
     expect(html).not.toContain("value=");
     expect(html).not.toContain("%");
     expect(html).not.toContain("<script>");
+  });
+
+  test("a supervisor card claims work only from its run lock", () => {
+    const seen = card({
+      supervisor: true,
+      running: [],
+      status: "idle",
+      why: "sheila failing",
+      role: "Machine supervisor",
+      awake: false,
+      queued_todos: 0,
+      source: "machine supervisor health",
+    });
+    expect(renderHeader(seen)).toContain("not working now");
+    expect(renderHeader({ ...seen, awake: true })).toContain(">working now<");
+    expect(renderHeader({ ...seen, awake: null })).toContain(
+      "work not reported",
+    );
+    const html = renderBody(seen, 100);
+    expect(html).toContain("sheila failing");
+    expect(html).toContain("Todos waiting to start: 0");
+    expect(html).toContain("Status last read: 10s ago");
+    expect(html).not.toContain("Nothing assigned");
+    expect(renderBody({ ...seen, queued_todos: null }, 100)).toContain(
+      "Todos waiting to start: unknown",
+    );
   });
 
   test("console lines carry milliseconds, task and phase", () => {
@@ -141,5 +168,42 @@ describe("agent progress polling", () => {
     tick();
     expect(calls).toBe(2);
     release();
+  });
+
+  test("a failed refresh stops saying a supervisor is working", async () => {
+    const node = () => {
+      const parts = new Map();
+      return {
+        dataset: {},
+        style: {},
+        classList: { contains: () => true },
+        addEventListener() {},
+        appendChild() {},
+        querySelectorAll: () => [],
+        querySelector: (key) => {
+          if (!parts.has(key)) parts.set(key, node());
+          return parts.get(key);
+        },
+      };
+    };
+    const view = node();
+    const root = node();
+    const working = card({ supervisor: true, running: [], awake: true });
+    const replies = [{ generated_at: 100, agents: [working] }];
+    const agp = createAgentProgress({
+      doc: { getElementById: () => view, createElement: () => root },
+      http: {
+        getJSON: async () => {
+          if (!replies.length) throw new Error("down");
+          return replies.shift();
+        },
+      },
+    });
+    await agp.refresh();
+    const header = root.querySelector("summary");
+    expect(header.innerHTML).toContain("working now");
+    await agp.refresh();
+    expect(header.innerHTML).toContain("UNKNOWN");
+    expect(header.innerHTML).toContain("work not reported");
   });
 });

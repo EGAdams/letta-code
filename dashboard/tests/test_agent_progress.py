@@ -108,6 +108,88 @@ def test_stall_comes_from_the_supervisor_or_a_silent_worker():
     assert cards(ap.build_board(silent, NOW))['dad-codex']['status'] == 'stalled'
 
 
+@pytest.mark.parametrize('name', ['bati-desktop', 'cashy-r46', 'cashy-dad', 'cash'])
+def test_only_exact_cashy_bati_is_bati_cash_identity(name):
+    assert service_module._cashy_bati_name([name]) is None
+    assert service_module._cashy_bati_name([name, 'cashy-bati']) == 'cashy-bati'
+
+
+def seen(machine='BATI', **changes):
+    """A machine supervisor as the service passes it on: a real, finished status read unless changed."""
+    return {'name': f'supervisor:{machine}', 'machine': machine, 'label': f'{machine} supervisor', 'colour': 'green',
+            'line': f'{machine}: 17/17 checks passing', 'reasons': ['every check passing'], 'state': 'completed',
+            'awake': False, 'queued_todos': 0, 'read_at': NOW - 30, **changes}
+
+
+def supervisor_card(**changes):
+    row = seen(**changes)
+    return cards(ap.build_board(inputs(supervisors=[row]), NOW))[row['name']]
+
+
+def test_a_failing_check_or_held_mail_is_attention_and_never_work():
+    card = supervisor_card(colour='yellow', line='BATI: 16/17 checks passing; failing: sheila', reasons=['sheila failing'])
+    assert (card['status'], card['color'], card['attention']) == ('idle', 'yellow', True)
+    assert '16/17 checks passing' in card['why'] and 'sheila failing' in card['why']
+    held = supervisor_card(machine='DAD', colour='yellow', reasons=['40 mails held'])
+    assert held['status'] == 'idle' and '40 mails held' in held['why']
+    assert supervisor_card(colour='yellow', awake=None)['status'] == 'unknown', 'no evidence either way is not idle'
+
+
+def test_only_a_held_run_lock_shows_a_supervisor_running():
+    assert supervisor_card(awake=True, colour='yellow', reasons=['the supervisor is working'])['status'] == 'running'
+    healthy = supervisor_card()
+    assert (healthy['status'], healthy['color'], healthy['attention']) == ('idle', 'gray', False)
+
+
+def test_red_gives_its_reason_and_is_offline_only_when_the_machine_did_not_answer():
+    gave_up = supervisor_card(colour='red', reasons=['sheila: the supervisor gave up; it needs a person'])
+    assert (gave_up['status'], gave_up['color'], gave_up['attention']) == ('idle', 'red', True)
+    assert 'gave up' in gave_up['why']
+    away = supervisor_card(colour='red', state='unreachable', awake=None, reasons=['the machine does not answer'])
+    assert (away['status'], away['color']) == ('offline', 'red') and 'does not answer' in away['why']
+    unread = supervisor_card(colour='red', state='', awake=None, line='the status read could not start: x', reasons=[])
+    assert unread['status'] == 'unknown' and 'could not start' in unread['why']
+
+
+def test_an_old_status_read_is_not_evidence_of_work_now():
+    card = supervisor_card(awake=True, queued_todos=2, read_at=NOW - 3600)
+    assert (card['status'], card['awake'], card['queued_todos']) == ('unknown', None, None)
+    assert '60 minutes old' in card['why']
+
+
+def test_queued_todos_are_a_count_and_an_unread_count_is_not_zero():
+    assert supervisor_card()['queued_todos'] == 0
+    assert supervisor_card(queued_todos=3)['queued_todos'] == 3 and supervisor_card(queued_todos=3)['status'] == 'idle'
+    assert supervisor_card(queued_todos=None)['queued_todos'] is None
+
+
+def test_supervisors_are_not_counted_as_agents_and_share_the_agents_machine_names():
+    alone = ap.build_board(inputs(), NOW)
+    board = ap.build_board(inputs(supervisors=[seen(), seen('R46', awake=True), seen('DAD', awake=None)]), NOW)
+    assert board['summary'] == alone['summary'] and len(board['agents']) == len(alone['agents']) + 3
+    assert cards(board)['supervisor:R46']['machine_label'] == 'R46'
+    assert cards(board)['supervisor:DAD']['machine_label'] == cards(board)['dad-codex']['machine_label']
+
+
+@pytest.mark.parametrize('row', [
+    seen(reasons=['watchdog: unit:cashy-agent failed: reading the letter from Bob']),
+    seen('DAD', reasons=['watchdog: watch failed: reading the letter from Bob']),
+    seen('DAD', awake=None, line='no answer: reading the letter from Bob', reasons=['no answer from the status read'])])
+def test_a_supervisors_reason_does_not_quote_private_work(row):
+    card = cards(ap.build_board(inputs(supervisors=[dict(row, colour='red')]), NOW))[row['name']]
+    assert 'Bob' not in json.dumps(card) and card['why']
+
+
+def test_a_supervisors_reason_is_redacted():
+    card = supervisor_card(line='BATI: x', reasons=['watchdog: watch failed: password=zzz999', 'mail to x@y.com'])
+    assert 'zzz999' not in json.dumps(card) and 'x@y.com' not in json.dumps(card)
+
+
+def test_a_status_nobody_has_named_sorts_last_and_breaks_nothing(monkeypatch):
+    monkeypatch.setattr(ap, '_status', lambda agent, *_rest: ('stuck' if agent['name'] == 'codex' else 'idle', 'gray', ''))
+    assert ap.build_board(inputs(), NOW)['agents'][-1]['name'] == 'codex'
+
+
 def test_blocked_request_flags_the_owner_without_calling_the_agent_blocked():
     request = {'request_id': 'rq_1', 'title': 'T', 'phase': 'blocked', 'blocked_owner': 'codex',
                'child_tasks': [], 'recovery_attempts': 2, 'deliverables': [{'status': 'met'}, {'status': 'missing'}]}
@@ -254,6 +336,47 @@ def make_service(tmp_path, posted, workers=WORKERS):
         gateway, None, state_path=tmp_path / 's.json', clock=lambda: NOW, machines=lambda: MACHINES)
     service._post = lambda path, body: posted.append(body) or {'task_id': 't_new', 'state': 'queued'}
     return service
+
+
+def service_board(tmp_path, health, adw=None, listed=('codex',)):
+    asked = []
+    service = service_module.AgentProgressService(
+        FakeGateway(agents=None if listed is None else [agent(n) for n in listed], workers=WORKERS), None,
+        state_path=tmp_path / 's.json', clock=lambda: NOW, ledger=lambda: ([], None, NOW, False),
+        supervisor=lambda: asked.append(1) or adw or {'available': False, 'reason': 'no state file'},
+        local_agents=lambda: [], machines=lambda: MACHINES, health=lambda: health)
+    return cards(service.board()), asked
+
+
+def test_before_the_first_read_a_supervisor_is_unknown_and_not_offline(tmp_path):
+    by_name, _ = service_board(tmp_path, {'available': False, 'reason': 'the first status read is still running', 'machines': []})
+    for machine in ('BATI', 'SQMC', 'R46', 'DAD'):
+        card = by_name[f'supervisor:{machine}']
+        assert (card['status'], card['color'], card['attention']) == ('unknown', 'gray', False)
+        assert 'still running' in card['why'] and 'only reports status' in card['assign_refusal'] and card['queued_todos'] is None
+
+
+def test_the_service_passes_on_a_real_status_read_and_asks_the_adw_supervisor_once(tmp_path):
+    row = {k: v for k, v in seen(colour='yellow', reasons=['sheila failing'], queued_todos=2).items() if k not in ('name', 'read_at')}
+    by_name, asked = service_board(tmp_path, {'available': True, 'machines': [row], 'fetched_at': NOW - 30})
+    card = by_name['supervisor:BATI']
+    assert (card['status'], card['queued_todos'], card['heartbeat_at']) == ('idle', 2, NOW - 30)
+    assert 'sheila failing' in card['why'] and by_name['supervisor:SQMC']['status'] == 'unknown'
+    assert len(asked) == 1
+
+
+def test_the_adw_supervisor_is_judged_by_its_heartbeat(tmp_path):
+    fresh = service_board(tmp_path, {}, {'available': True, 'stale': False, 'heartbeat_at': NOW - 5})[0]['supervisor:adw']
+    assert (fresh['status'], fresh['attention']) == ('idle', False)
+    stale = service_board(tmp_path, {}, {'available': True, 'stale': True, 'reason': 'old heartbeat', 'heartbeat_at': NOW - 9999})[0]['supervisor:adw']
+    assert (stale['status'], stale['attention'], stale['why']) == ('unknown', True, 'old heartbeat')
+
+
+def test_cashy_bati_has_one_card_and_is_called_unregistered_only_by_a_registry_that_was_read(tmp_path):
+    assert 'not registered' in service_board(tmp_path, {})[0]['agent:bati-cash']['why']
+    assert 'could not be read' in service_board(tmp_path, {}, listed=None)[0]['agent:bati-cash']['why']
+    registered = service_board(tmp_path, {}, listed=('codex', 'cashy-bati'))[0]
+    assert 'cashy-bati' in registered and 'agent:bati-cash' not in registered
 
 
 def ask(**changes):

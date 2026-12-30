@@ -71,3 +71,13 @@ def test_the_cache_answers_without_reading_again(monkeypatch):
     assert len(calls) == 4
     supervisor_health.payload(now=supervisor_health._cache["at"] + 61, runner=runner, wait=True)
     assert len(calls) == 8
+
+
+def test_only_the_run_lock_says_she_is_working():
+    """`state` "completed" is the read's own state, and a health colour says nothing about work."""
+    said = {"BATI": status("yellow", ["sheila failing"], state="completed", supervisor_awake=False),
+            "SQMC": status("yellow", ["the supervisor is working"], state="completed", supervisor_awake=True),
+            "R46": status("yellow", ["1 mails held"], state="completed"),
+            "DAD": status("green", ["every check passing"], supervisor_awake="yes")}
+    rows = {r["machine"]: r for r in supervisor_health.read_all(answering(said))["machines"]}
+    assert [rows[m]["awake"] for m in supervisor_health.MACHINES] == [False, True, None, None]

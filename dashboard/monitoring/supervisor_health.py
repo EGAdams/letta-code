@@ -71,6 +71,8 @@ def read_one(machine: str, runner=subprocess.run) -> dict:
     watchdog = data.get("watchdog") or {}
     return dict(base, colour=colour, line=str(said.get("line", "")), reasons=reasons,
                 state=data.get("state") or said.get("state") or "",
+                # Whether her run lock is held: the only evidence of work in this read. `state` is the read's own.
+                awake=data["supervisor_awake"] if isinstance(data.get("supervisor_awake"), bool) else None,
                 failing=list(data.get("failing") or []),
                 queued_todos=int(data.get("queued_todos") or 0),
                 outbox=int(data.get("outbox") or 0),
