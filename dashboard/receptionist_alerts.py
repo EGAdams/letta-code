@@ -17,6 +17,7 @@ which were previously visible only on the Worker Activity page's table.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Protocol
 
 import sydney_service
@@ -30,6 +31,10 @@ import adw_task_alerts
 import remediation_dispatch
 from alert_text import alert_text, where_to_read
 from receptionist_sidecar import ReceptionistAlertAckRequest
+
+
+log = logging.getLogger(__name__)
+HOLDS_BROKEN = 'The record of earlier repairs could not be checked, so no agent is offered. Its owner has to look.'
 
 
 class IAlertSource(Protocol):
@@ -46,6 +51,9 @@ class IRepairHolds(Protocol):
     """Which alerts must not be handed to a coding agent, and why."""
 
     def holds(self, texts: dict[str, str], request_ids: dict[str, str] | None = None) -> dict[str, str]: ...
+
+    def cleared(self, alert_keys: list[str]) -> None:
+        """These alerts are known to be over, so what comes later under the same key is a new problem."""
 
 
 def sources() -> dict[str, IAlertSource]:
@@ -66,16 +74,24 @@ def collect(bridges: dict[str, IAlertSource] | None = None, repairs: IRepairHold
     """
     if bridges is None and repairs is None:
         repairs = remediation_dispatch.from_environment()
-    alerts, errors = [], []
+    alerts, errors, readable = [], [], []
     for agent, bridge in (bridges or sources()).items():
         state = bridge.alerts()
         for alert in state.get('alerts') or []:
             if isinstance(alert, dict) and alert.get('id'):
                 alerts.append({**_guarded(alert), 'agent': agent, 'name': bridge.name})
+        if state.get('ok'):
+            readable.append(f'{agent}:unreadable')
         if not state.get('ok') and state.get('reachable', True):
             errors.append({'agent': agent, 'name': bridge.name, 'error': state.get('error', 'unknown error')})
     if repairs is not None:
-        _mark_holds(alerts, errors, repairs)
+        try:
+            repairs.cleared(readable)
+            _mark_holds(alerts, errors, repairs)
+        except Exception:  # noqa: BLE001 -- an alert is never lost because the repair record is broken
+            log.exception('could not check which alerts may be repaired')
+            for item in [*alerts, *errors]:
+                item['needs_owner'] = HOLDS_BROKEN
     return {'ok': True, 'alerts': alerts, 'errors': errors}
 
 

@@ -82,6 +82,19 @@ class LedgerUnusable(Exception):
     """The repair ledger exists but could not be read or set aside."""
 
 
+def _is_sound(entry: Any) -> bool:
+    """Whether every field this module reads has a type it can use; older entries simply lack some."""
+    if not isinstance(entry, dict):
+        return False
+    text, number = (str, type(None)), (int, float)
+    kinds = {'status': str, 'task_id': text, 'request_id': text, 'same_as': text, 'title': text, 'task_state': text,
+             'submitted_at': number, 'attempt': int, 'outcomes': dict, 'previous_task_ids': list, 'cleared_at': number}
+    return (all(isinstance(entry[key], kind) and not isinstance(entry[key], bool)
+                for key, kind in kinds.items() if key in entry)
+            and all(isinstance(value, str) for value in (entry.get('outcomes') or {}).values())
+            and all(isinstance(value, text) for value in entry.get('previous_task_ids') or []))
+
+
 class RemediationDispatchRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     alert_key: str = Field(min_length=1, max_length=200)
@@ -116,7 +129,7 @@ class RemediationDispatchService:
             data = json.loads(raw)
         except ValueError:
             data = None
-        if isinstance(data, dict) and all(isinstance(entry, dict) for entry in data.values()):
+        if isinstance(data, dict) and all(_is_sound(entry) for entry in data.values()):
             return data
         aside = self._state_path.with_suffix(f'.damaged-{int(self._clock())}{self._state_path.suffix}')
         try:
@@ -187,7 +200,7 @@ class RemediationDispatchService:
     @classmethod
     def _failed(cls, state: dict[str, Any], alert_key: str, request_id: str) -> int:
         """Repairs that ran and failed since the last one that worked."""
-        entries = cls._incident(state, alert_key, request_id).values()
+        entries = [e for e in cls._incident(state, alert_key, request_id).values() if 'cleared_at' not in e]
         worked = max((e.get('submitted_at', 0) for e in entries
                       if (e.get('outcomes') or {}).get(e.get('task_id')) == 'succeeded'), default=-1)
         return sum(list((e.get('outcomes') or {}).values()).count('failed') for e in entries
@@ -233,6 +246,20 @@ class RemediationDispatchService:
         found = {key: self._hold(state, key, text, (request_ids or {}).get(key, '')) for key, text in texts.items()}
         return {key: hold['detail'] for key, hold in found.items() if hold}
 
+    def cleared(self, alert_keys: list[str]) -> None:
+        """Marks the repairs of alerts that are over. They stay on record, but no longer answer for, or count
+        against, the same key when it comes back."""
+        with _STATE_LOCK:
+            try:
+                state = self._load()
+            except LedgerUnusable:
+                return
+            over = [state[key] for key in alert_keys if key in state and 'cleared_at' not in state[key]]
+            for entry in over:
+                entry['cleared_at'] = self._clock()
+            if over:
+                self._save(state)
+
     def _model(self, model_id: str) -> dict | None:
         for row in model_registry.registry(self._registry_path):
             if row['id'] == model_id:
@@ -258,7 +285,8 @@ class RemediationDispatchService:
             submitted = isinstance(existing, dict) and existing.get('status') == 'submitted'
             attempt = existing.get('attempt', 1) if submitted else 1
             ended = (existing.get('outcomes') or {}).get(existing.get('task_id')) if submitted else None
-            if submitted and ended not in (None, 'succeeded'):
+            cleared = submitted and 'cleared_at' in existing and running != request.alert_key
+            if cleared or (submitted and ended not in (None, 'succeeded')):
                 attempt += 1  # e.g. it hit a model usage limit: the alert may be tried again
             elif submitted:
                 return {'ok': True, 'already_submitted': True,
@@ -302,7 +330,7 @@ class RemediationDispatchService:
                     'submitted_at': now, 'title': request.title, 'agent': request.agent,
                     'task_ref': request.task_id, 'run_id': outcome.run_id, 'attempt': attempt,
                     'request_id': request.request_id, 'previous_task_ids': earlier,
-                    'outcomes': (existing.get('outcomes') or {}) if attempt > 1 else {},
+                    'outcomes': (existing.get('outcomes') or {}) if attempt > 1 and not cleared else {},
                 })
                 return {'ok': True, 'already_submitted': False, 'status': outcome.status,
                         'task_id': outcome.task_id, 'model_id': request.model_id, 'run_id': outcome.run_id}

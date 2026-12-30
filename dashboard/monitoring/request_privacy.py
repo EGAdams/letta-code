@@ -9,13 +9,17 @@ field at the gateway is hidden until someone allows it here.
 """
 from __future__ import annotations
 
+import functools
+import json
 import os
 import re
+from pathlib import Path
 from typing import Any
 
 #: Their work touches mail, notes or another person's computer: their words stay off Agent Progress.
 PRIVATE_AGENTS = {'dad-codex', 'dad-email', 'dad-notes', 'dad-computer', 'cashy-dad', 'shiori', 'yolanda',
-                  'notes', 'chatgpt-relay', 'android-photos', 'cashy', 'cashy-r46', 'statement-specialist'}
+                  'notes', 'chatgpt-relay', 'android-photos', 'cashy', 'cashy-r46', 'statement-specialist',
+                  'dad-chatgpt-bridge'}
 
 #: EG's own connections, as the gateway's RequestWatch marks them. Hashes, not ids or secrets.
 EG_OWNER_REFS = frozenset({
@@ -29,9 +33,45 @@ EG_OWNER_REFS = frozenset({
 
 
 
+#: Where agent_comms gives each agent the display name its alerts use.
+REGISTRY = Path(os.environ.get('AGENT_BLOCKS_DIR') or '~/agent_blocks').expanduser() / 'lancedb_memory/agent_comms/agents.json'
+#: Ordinary words too, so these count only as the whole name ("notes", "the notes agent"), not inside a phrase.
+COMMON_WORDS = frozenset({'notes', "dad's computer"})
+
+
+def _plain(text: str) -> str:
+    return ' '.join(re.sub('[\u2018\u2019\u02bc]', "'", text).lower().split())
+
+
+@functools.lru_cache(maxsize=4)
+def _private_names(path: Path, _stamp: tuple[int, int]) -> re.Pattern[str]:
+    names = []
+    for row in json.loads(path.read_text(encoding='utf-8'))['agents']:
+        display = row.get('display_name')
+        if row['name'] in PRIVATE_AGENTS and display:
+            names.append(re.escape(_plain(display).removeprefix('the ')))
+    for agent in PRIVATE_AGENTS - COMMON_WORDS:
+        first, *rest = agent.split('-')
+        owned = "(?:'s)?" if first == 'dad' and rest != ['computer'] else ''
+        names.append('[-_ ]'.join([first + owned, *rest]))
+    return re.compile(r'(?<!\w)(?:' + '|'.join(sorted(names, key=len, reverse=True)) + r')(?!\w)')
+
+
 def is_private_agent(name: Any) -> bool:
-    """By registry name or display name, however it is written: 'dad-email', 'Dad Email', 'YOLANDA'."""
-    return isinstance(name, str) and re.sub(r'[\s_]+', '-', name.strip().lower()) in PRIVATE_AGENTS
+    """Whether ``name`` is, or mentions, a private agent, by id or display name: 'dad-email', "Dad\u2019s Email",
+    'the dad-email worker (task t_1, running)'. Anything is private while the registry cannot be read."""
+    if not isinstance(name, str) or not name.strip():
+        return False
+    try:
+        stat = REGISTRY.stat()
+        private = _private_names(REGISTRY, (stat.st_mtime_ns, stat.st_size))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True
+    text = _plain(name)
+    if private.search(text) or re.search(r'\bthe notes (?:agent|worker)\b', text):
+        return True
+    parts = re.split(r'\s*[/,;+&]\s*|\s+(?:and|or)\s+', re.sub(r'\([^)]*\)?', ' ', text))
+    return any(re.sub(r'^the | (?:agent|worker)$', '', part.strip()) in COMMON_WORDS for part in parts)
 
 
 TITLE = 'Private request (details withheld)'

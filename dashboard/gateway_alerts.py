@@ -84,7 +84,7 @@ def _spoken_reason(error: Any) -> str:
 def _failure_speech(alert: dict, details: dict) -> str:
     """Names and a fixed reason. A task's title is somebody's free text, so it is on the card and not in the voice."""
     agent, operation = _label(details.get('agent')), _label(details.get('operation'))
-    private = agent.lower() in request_privacy.PRIVATE_AGENTS
+    private = request_privacy.is_private_agent(details.get('agent'))
     host = _label(details.get('machine'), 2) or _label(details.get('host'), 2) or 'unknown'
     match = re.fullmatch(r't_([0-9a-f]{6,24})', str(alert.get('task_id')))
     suffix = match[1][-6:] if match else 'unknown'
@@ -101,12 +101,12 @@ def _shown(alert: dict, details: dict) -> tuple[str, str]:
     waiting = re.findall(r'\(waiting on ([^)]+)\)', problem)
     agents = [details.get('agent'), details.get('responsible'), *waiting]
     if alert['kind'] in BRIDGE_KINDS:
-        agents = ['the Bridge']
+        agents = None
     where = where_to_read(alert.get('task_id'), details.get('request_id'))
     problem, prompt = alert_text(agents, problem, where)
     # A stalled request's advice repeats its blocker, so it is checked too.
     advice, prompt_advice = alert_text(agents, action, where) if action else ('', '')
-    if prompt != problem or any(request_privacy.is_private_agent(agent) for agent in agents):
+    if prompt != problem or any(request_privacy.is_private_agent(agent) for agent in agents or []):
         prompt_advice = ''
         advice = '' if prompt == problem else advice
     return f'{problem} {advice}'.strip(), f'{prompt} {prompt_advice}'.strip()

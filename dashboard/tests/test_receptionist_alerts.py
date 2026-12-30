@@ -3,6 +3,7 @@ import io
 import json
 import urllib.error
 
+import pytest
 import receptionist_alerts
 from receptionist_sidecar import ReceptionistAlertAckRequest, SidecarBridge
 
@@ -85,6 +86,9 @@ def test_default_sources_are_the_three_sidecars():
 
 
 class _Holds:
+    def cleared(self, alert_keys):
+        self.over = alert_keys
+
     def __init__(self, reasons):
         self.reasons, self.asked = reasons, None
 
@@ -106,6 +110,28 @@ def test_collect_says_which_alerts_need_their_owner_and_keeps_them_listed():
     assert holds.asked == {'task:t_1': 'why', 'sydney:a1': 'plan failed', 'bridge:unreadable': 'timed out'}
     assert [a.get('needs_owner') for a in out['alerts']] == ['a repair', None, None]
     assert out['errors'][0]['needs_owner'] == 'network'
+    assert holds.over == ['adw_tasks:unreadable', 'sydney:unreadable']      # read fine, unlike the bridge
+
+
+@pytest.mark.parametrize('recipient', [
+    'the statement specialist', "Codex on Dad's computer", 'Cashy on Dad\u2019s computer', 'Shiori, Dad\u2019s librarian',
+    "Dad's Email", "Dad's authenticated email route"])
+def test_a_private_agents_display_name_withholds_its_words(recipient):
+    alert = {'id': 'a', 'task_id': 't_1', 'recipient': recipient, 'error': 'dear Ann', 'diagnostics': 'dear Ann',
+             'spoken': 'Task failed.', 'speech': 'Task failed.'}
+    out = receptionist_alerts.collect({'toyota': _Fake('Toyota', {'ok': True, 'alerts': [alert]})})
+    assert 'Ann' not in str(out)
+
+
+def test_alerts_still_show_when_the_repair_record_breaks():
+    class Broken(_Holds):
+        def holds(self, texts, request_ids=None):
+            raise TypeError('boom')
+    out = receptionist_alerts.collect({
+        'sydney': _Fake('Sydney', {'ok': True, 'alerts': [{'id': 'a1', 'spoken': 'plan failed'}]}),
+        'toyota': _Fake('Toyota', {'ok': False, 'reachable': True, 'alerts': [], 'error': 'PermissionError'})}, Broken({}))
+    assert out['alerts'][0]['spoken'] == 'plan failed' and out['errors']
+    assert out['alerts'][0]['needs_owner'] and out['errors'][0]['needs_owner']
 
 
 def test_a_receptionists_alert_withholds_a_private_recipients_error_and_credentials():

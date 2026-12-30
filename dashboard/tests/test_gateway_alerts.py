@@ -3,6 +3,7 @@ import io
 import json
 import urllib.error
 
+import pytest
 import receptionist_alerts
 from gateway_alerts import GatewayAlertSource
 
@@ -232,3 +233,27 @@ def test_work_nobody_is_named_for_reaches_the_card_but_not_the_prompt():
 
 def test_an_id_shaped_like_text_is_left_off():
     assert 'dear' not in str(_task_card('x', agent='codex', adw_id='dear Ann'))
+
+
+@pytest.mark.parametrize('owner', ['the dad-email worker (task t_0123456789ab, running)', 'the notes agent (handoff in new)',
+                                   'Cashy on R46', 'Dad\u2019s Email'])
+def test_no_words_of_a_request_held_by_private_work_leave_by_any_door(owner):
+    for responsible, waiting in ((owner, ''), ('EG', f' (waiting on {owner})')):
+        card = GatewayAlertSource._card(dict(
+            alert_id='a', kind='request_blocked', recommended_action='Clear the blocker: dear Ann',
+            problem=f'Request rq_1 "Letter to Ann" is blocked: dear Ann{waiting}; no progress for 3 min.',
+            details={'request_id': 'rq_1', 'responsible': responsible, 'spoken': 'Letter to Ann blocked.'}))
+        assert 'Ann' not in str(card)              # card, notification and prompt text, title and speech
+        assert 'request_status (rq_1)' in card['spoken']
+
+
+def test_a_display_name_is_private_in_speech_too():
+    assert 'Reason withheld' in _failed(agent="Dad's Email", error='timed out')
+
+
+def test_the_bridges_own_trouble_is_shown_even_without_a_registry(tmp_path, monkeypatch):
+    from monitoring import request_privacy
+    monkeypatch.setattr(request_privacy, 'REGISTRY', tmp_path / 'none.json')
+    card = GatewayAlertSource._card(dict(alert_id='b', kind='worker_silent', problem='Worker lab is silent', details={}))
+    assert card['spoken'] == 'Worker lab is silent' and 'prompt_text' not in card
+    assert 'boom' not in str(_task_card('boom', agent='codex'))

@@ -1,4 +1,5 @@
 """Make the dashboard package importable from tests (so `import voice` works)."""
+import json
 import os
 import sys
 
@@ -13,6 +14,19 @@ if DASHBOARD_DIR not in sys.path:
 def _no_live_notes_activity(tmp_path, monkeypatch):
     """The Notes tests send bad requests on purpose; each one became a row on the live Worker Activity page."""
     monkeypatch.setenv('NOTES_ACTIVITY_LOG', str(tmp_path / 'notes_activity.jsonl'))
+
+
+@pytest.fixture(autouse=True)
+def _agent_names(tmp_path_factory, monkeypatch):
+    """Display names as agent_comms/agents.json gives them; without a registry every alert counts as private."""
+    from monitoring import request_privacy
+    path = tmp_path_factory.mktemp('registry') / 'agents.json'
+    path.write_text(json.dumps({'agents': [{'name': name, 'display_name': display} for name, display in {
+        'codex': 'Codex', 'sonnet': 'Sonnet', 'yolanda': 'Yolanda', 'cashy': 'Cashy', 'browser-recorder': 'the browser recorder',
+        'statement-specialist': 'the statement specialist', 'dad-codex': "Codex on Dad's computer",
+        'shiori': 'Shiori, Dad\u2019s librarian', 'cashy-dad': 'Cashy on Dad\u2019s computer', 'dad-email': "Dad's Email",
+        'dad-chatgpt-bridge': "Dad's authenticated email route"}.items()]}))
+    monkeypatch.setattr(request_privacy, 'REGISTRY', path)
 
 
 @pytest.fixture(autouse=True)

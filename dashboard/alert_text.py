@@ -21,8 +21,11 @@ def where_to_read(task_id: Any = None, request_id: Any = None) -> str:
     return f'Read the full error in the post office result for {task_id}.' if task_id else 'Read it at its source.'
 
 
-def alert_text(agents: list[Any], text: Any, where: str, *, limit: int = LIMIT) -> tuple[str, str]:
-    """(card text, prompt text). ``agents`` are those the alert is about; none named counts as private in the prompt."""
+def alert_text(agents: list[Any] | None, text: Any, where: str, *, limit: int = LIMIT) -> tuple[str, str]:
+    """(card text, prompt text). ``agents`` are those the alert is about; none named counts as private in the prompt.
+    None means the text is about no agent's work at all."""
+    nobodys = agents is None
+    agents = agents or []
     named = [agent for agent in agents if isinstance(agent, str) and agent.strip()]
     if any(is_private_agent(agent) for agent in named):
         withheld = f'What went wrong is withheld here: this is private work. {where}'
@@ -30,6 +33,6 @@ def alert_text(agents: list[Any], text: Any, where: str, *, limit: int = LIMIT) 
     shown = redact(text, limit)
     if shown != str(text or ''):
         shown = f'{shown} {where}'
-    if not named:
+    if not named and not nobodys:
         return shown, f'What went wrong is withheld: the alert does not say whose work this is. {where}'
     return shown, shown

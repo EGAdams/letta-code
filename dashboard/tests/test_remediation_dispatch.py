@@ -447,3 +447,62 @@ def test_a_repair_sent_as_the_ledger_breaks_is_still_recorded(tmp_path):
     assert _click(service, 'a1')['ok'] is True
     assert json.loads((tmp_path / 'state.json').read_text())['a1']['task_id'] == 't_2'
     assert _click(service, 'a2')['error'] == 'repair_record_damaged'
+
+
+@pytest.mark.parametrize('wrong', [
+    {'submitted_at': None, 'outcomes': {'t_1': 'failed'}}, {'outcomes': []}, {'outcomes': {'t_1': 3}}, {'attempt': '2'},
+    {'request_id': 5}, {'previous_task_ids': 't_0'}, {'previous_task_ids': [[]]}, {'task_id': ['t_1']}, {'same_as': {}}])
+def test_a_ledger_with_a_wrong_field_is_damaged_and_every_alert_still_shows(tmp_path, wrong):
+    import receptionist_alerts
+    (tmp_path / 'state.json').write_text(json.dumps(
+        {'bridge:al_1': {'status': 'submitted', 'task_id': 't_1', 'submitted_at': 1.0, **wrong}}))
+    service, runner = _repairs(tmp_path)
+
+    class Source:
+        name = 'Bridge'
+
+        def alerts(self):
+            return {'ok': True, 'alerts': [{'id': 'al_1', 'spoken': 'one'}, {'id': 'al_2', 'spoken': 'two'}]}
+    out = receptionist_alerts.collect({'bridge': Source()}, service)
+    assert [a['spoken'] for a in out['alerts']] == ['one', 'two']
+    assert all('damaged' in a['needs_owner'] for a in out['alerts'])
+    assert _click(service, 'bridge:al_2')['error'] == 'repair_record_damaged' and runner.calls == []
+
+
+def test_the_live_ledgers_older_entries_are_sound():
+    assert rd._is_sound({'status': 'submitted', 'task_state': 'queued', 'task_id': 't_1', 'model_id': 'm',
+                         'submitted_at': 1.5, 'title': '', 'agent': '', 'task_ref': '', 'run_id': None})
+    assert rd._is_sound({'status': 'failed', 'error': 'x', 'model_id': 'm', 'submitted_at': 1.0})
+
+
+@pytest.mark.parametrize('ends', [{'t_1': 'worked'}, {'t_1': 'boom', 't_2': 'boom'}])
+def test_an_alert_that_cleared_and_came_back_is_a_new_problem(tmp_path, ends):
+    service, runner = _repairs(tmp_path, States(**ends))
+    key = 'toyota:unreadable'
+    for _ in range(4):
+        last = _click(service, key, 'PermissionError')
+    assert last.get('already_submitted') or last['error'] == 'repair_needs_owner'
+    sent = len(runner.calls)
+    service.cleared([key, 'sydney:unreadable'])
+    assert service.holds({key: 'PermissionError'}) == {}
+    assert _click(service, key, 'PermissionError')['already_submitted'] is False
+    assert len(set(runner.calls)) == len(runner.calls) == sent + 1       # a key the Bridge has not seen
+    assert _click(service, key, 'PermissionError')['already_submitted'] is True
+    assert _click(service, 'task:t_1')['error'] == 'repair_needs_owner'  # still known as a repair
+
+
+def test_a_repair_still_running_when_its_alert_clears_is_not_doubled(tmp_path):
+    states = States()
+    service, runner = _repairs(tmp_path, states)
+    _click(service, 'toyota:unreadable', 'x')
+    service.cleared(['toyota:unreadable'])
+    assert _click(service, 'toyota:unreadable', 'x')['task_id'] == 't_1'
+    states.ended['t_1'] = 'worked'
+    assert _click(service, 'toyota:unreadable', 'x')['task_id'] == 't_2'
+    assert len(runner.calls) == 2
+
+
+def test_clearing_nothing_writes_nothing(tmp_path):
+    service, _ = _repairs(tmp_path)
+    service.cleared(['toyota:unreadable'])
+    assert not (tmp_path / 'state.json').exists()
