@@ -138,6 +138,10 @@ def inventory(inputs: Inputs) -> list[dict]:
         model = (agent.get('settings') or {}).get('model')
         runtime = agent.get('runtime')
         row['model'] = ' · '.join(x for x in (runtime, model) if x and x != 'none') + (' (configured)' if model else '')
+    for task in (inputs.queue.get('value') or {}).get('tasks') or []:     # work for a name neither registry knows yet
+        rows.setdefault(task['agent'], {
+            'name': task['agent'], 'display_name': task['agent'], 'role': 'Not in either agent registry.',
+            'operations': [], 'workspaces': [], 'write_workspaces': [], 'on_bridge': False, 'model': ''})
     return list(rows.values())
 
 

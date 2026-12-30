@@ -7,6 +7,23 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 
+# The latency observer is compiled: build it with the locked TypeScript and refuse a committed copy that differs.
+TSC="${DASHBOARD_TSC:-$HERE/../node_modules/typescript/bin/tsc}"
+LOCKED="$(sed -n 's/.*"typescript": \["typescript@\([^"]*\)".*/\1/p' ../bun.lock)"
+[ -f "$TSC" ] || { echo "No TypeScript at $TSC; run: bun install --frozen-lockfile" >&2; exit 1; }
+[ "$(node "$TSC" --version)" = "Version $LOCKED" ] || { echo "TypeScript is not the locked $LOCKED" >&2; exit 1; }
+BUILT="$(mktemp -d)"
+trap 'rm -rf "$BUILT"' EXIT
+OBSERVER=js/abstract/conversation_latency_observer
+node "$TSC" -p "$OBSERVER" --outDir "$BUILT"
+for made in "$BUILT"/*; do
+  cmp "$made" "$OBSERVER/dist/$(basename "$made")" || {
+    echo "$OBSERVER/dist is missing or out of date; run: node $TSC -p $OBSERVER" >&2; exit 1; }
+done
+
+# Every module a page loads must be in Git and not empty, or the release works on this machine only.
+python3 scripts/check_module_graph.py
+
 bun test js/tests
 .venv/bin/python -m pytest tests/ -q
 DASHBOARD_BROWSER_SMOKE=1 .venv/bin/python -m pytest tests/dashboard_startup_browser_test.py -q

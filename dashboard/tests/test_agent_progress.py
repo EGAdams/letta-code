@@ -285,3 +285,47 @@ def test_a_refusal_from_the_bridge_is_not_recorded_as_sent(tmp_path):
     service._post = service_module.AgentProgressService._post.__get__(service)
     assert service.assign(ask())['ok'] is False
     assert service._load() == []
+
+
+def ledger_row(status, phases, at=NOW - 60, agent_name='codex'):
+    return {'id': 't_a', 'agent': agent_name, 'status': status, 'last_update': at, 'queue_age': 5, 'run_duration': None,
+            'events': [event(second, phase, phase) for second, phase in phases]}
+
+
+def judged(row, state, queue=None):
+    """The board as the service builds it: the local row goes through task_truth.reconcile first."""
+    queue = queue or src({'tasks': [task('t_a', row['agent'], state)] if state else [], 'complete': True})
+    read = {'queue': queue, 'failures': src([])}
+    rows = task_truth.reconcile([row], lambda name: read[name])
+    return rows[0], ap.build_board(inputs(rows=rows, queue=queue), NOW)
+
+
+def test_a_sent_task_is_queued_and_a_claimed_one_is_running():
+    row, board = judged(ledger_row('queued', [(1, 'sent')]), 'queued')
+    card = cards(board)['codex']
+    assert (row['status'], card['status'], len(card['queued']), card['running']) == ('queued', 'queued', 1, [])
+    row, board = judged(ledger_row('running', [(1, 'sent'), (2, 'claimed')]), 'running')
+    card = cards(board)['codex']
+    assert (row['status'], card['status'], len(card['running']), card['queued']) == ('running', 'running', 1, [])
+
+
+def test_events_out_of_order_never_move_a_claimed_task_back():
+    row, board = judged(ledger_row('queued', [(2, 'claimed'), (1, 'sent')]), 'running')
+    assert row['status'] == 'running' and cards(board)['codex']['status'] == 'running'
+    row, board = judged(ledger_row('running', [(2, 'claimed'), (1, 'sent')]), None)
+    card = cards(board)['codex']
+    assert row['status'] == 'ended' and (card['running'], card['queued']) == ([], []), 'over before its claim was read'
+
+
+@pytest.mark.parametrize('queue', [src({'tasks': [], 'complete': True}, stale=True), src({'tasks': [], 'complete': False})])
+def test_a_stale_or_cut_off_queue_changes_no_row_and_calls_nobody_idle(queue):
+    row, board = judged(ledger_row('running', [(2, 'claimed')]), None, queue)
+    assert row['status'] == 'running' and cards(board)['codex']['status'] == 'unknown'
+
+
+def test_a_task_for_an_agent_nobody_lists_is_still_shown():
+    row, board = judged(ledger_row('queued', [(1, 'sent')], agent_name='brand-new'), 'queued')
+    assert board['summary']['queued_tasks'] == 1 and row['status'] == 'queued'
+    card = cards(board)['brand-new']
+    assert (card['status'], card['queued'][0]['task_id']) == ('queued', 't_a')
+    assert service_module.refusal_for(card), 'seen in the queue is not registered: nothing may be assigned to it'
