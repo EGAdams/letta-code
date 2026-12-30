@@ -19,6 +19,7 @@ from pathlib import Path
 from paths import ROL_FINANCES_DIR
 
 from . import eg_books, eg_categorize
+from .eg_bank_attribution import load_bank_attribution
 
 RECEIPT_PARSING_TOOLS = os.path.join(ROL_FINANCES_DIR, 'receipt_parsing_tools')
 ORG_BOOKS_MAP_PATH = os.path.join(ROL_FINANCES_DIR, 'e_two_e_processing', 'org_books.json')
@@ -26,6 +27,7 @@ ORG_BOOKS_MAP_PATH = os.path.join(ROL_FINANCES_DIR, 'e_two_e_processing', 'org_b
 # org_books.json (vendor_category_eg_taxes.yaml): a key EG files under
 # "Personal" must never teach ROL's categorizer anything, so this one is refused.
 ROL_VENDOR_YAML_PATH = os.path.join(ROL_FINANCES_DIR, 'tools', 'categorizer', 'vendor_category.yaml')
+BANK_ACCOUNTS_PATH = Path(__file__).with_name('eg_bank_accounts.json')
 
 
 def _connector(autocommit: bool):
@@ -130,7 +132,9 @@ def month(month_key: str, org_id=eg_books.EG_ORG_ID) -> dict:
     detail = build_reader().month(month_key)
     taxonomy = build_taxonomy()
     book = build_vendor_book()
+    attribution = load_bank_attribution(BANK_ACCOUNTS_PATH)
     for row in detail.transactions:
+        row.bank = attribution.bank_for(row.source_file)
         style = eg_categorize.style_of(taxonomy, row.category_id)
         row.category, row.cls, row.bg, row.fg = style.name, style.cls, style.bg, style.fg
         try:

@@ -48,6 +48,13 @@ export class EgFinanceController {
     this._years = [];
     this._year = null;
     this._monthKey = null;
+    this._bank = "Unassigned";
+    this._banks = [
+      "Bank of America",
+      "Wells Fargo",
+      "Chase",
+      "American Momentum",
+    ];
   }
 
   /** Load the years afresh and show the latest one. */
@@ -81,6 +88,8 @@ export class EgFinanceController {
     if (!entry) return;
     this._year = year;
     this._monthKey = null;
+    this._bank = "Unassigned";
+    this._clearTabs(".tab.eg-bank-tab");
     this._markActive(
       ".tab.eg-year-tab",
       (t) => t.dataset.year === String(year),
@@ -92,6 +101,7 @@ export class EgFinanceController {
 
   async openMonth(monthKey) {
     this._monthKey = monthKey;
+    this._bank = "Unassigned";
     this._markActive(".tab.month-tab", (t) => t.dataset.monthKey === monthKey);
     this._activateView(this._viewId);
     this._message("Loading…");
@@ -260,7 +270,10 @@ export class EgFinanceController {
     const transactions = Array.isArray(data.transactions)
       ? data.transactions
       : [];
-    this._view.appendChild(this._verifiedTransactions(data, transactions));
+    this._renderBankTabs(data, transactions);
+    this._view.appendChild(
+      this._verifiedTransactions(data, this._bankRows(transactions)),
+    );
     const folded = this._el("details", null, "eg-finance-expenses");
     folded.appendChild(
       this._el(
@@ -289,10 +302,60 @@ export class EgFinanceController {
     this._view.appendChild(folded);
   }
 
+  /** ROL Reports' document-tab level, retained for EG's four bank views. */
+  _renderBankTabs(data, transactions) {
+    this._clearTabs(".tab.eg-bank-tab");
+    const knownBanks = this._banks.filter((bank) =>
+      transactions.some((t) => (t.bank || t.bank_name) === bank),
+    );
+    const hasUnassigned = transactions.some((t) => {
+      const bank = t.bank || t.bank_name;
+      return !bank || !this._banks.includes(bank);
+    });
+    const tabs = [...knownBanks, ...(hasUnassigned ? ["Unassigned"] : [])];
+    this._bank =
+      tabs.find((bank) => this._bank === bank) ||
+      tabs.find((bank) => this._bankRows(transactions, bank).length) ||
+      tabs[0] ||
+      "Unassigned";
+    for (const bank of tabs) {
+      const tab = this._tab(bank, "tab eg-bank-tab", () => {
+        this._bank = bank;
+        this._markActive(".tab.eg-bank-tab", (t) => t.dataset.bank === bank);
+        this._view
+          .querySelector(".eg-vt-card")
+          ?.replaceWith(
+            this._verifiedTransactions(data, this._bankRows(transactions)),
+          );
+      });
+      tab.dataset.bank = bank;
+      if (bank === this._bank) tab.classList.add("active");
+    }
+  }
+
+  _bankRows(transactions, bank = this._bank) {
+    return transactions.filter((t) => {
+      const attributed = t.bank || t.bank_name;
+      return bank === "Unassigned"
+        ? !attributed || !this._banks.includes(attributed)
+        : attributed === bank;
+    });
+  }
+
   /** The ROL report's "Verified Transactions" window, for EG's bank rows. */
   _verifiedTransactions(data, transactions) {
     const card = this._el("section", null, "eg-vt-card");
     card.appendChild(this._el("h2", "Verified Transactions"));
+    card.appendChild(this._el("p", `Bank: ${this._bank}`, "muted"));
+    if (!transactions.length) {
+      card.appendChild(
+        this._el(
+          "p",
+          `No EG transactions are recorded for ${this._bank} in ${data.label}.`,
+          "muted",
+        ),
+      );
+    }
     const uncategorized = transactions.filter(
       (t) => (t.category || "Uncategorized") === "Uncategorized",
     ).length;

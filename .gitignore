@@ -203,3 +203,6 @@ dashboard/claude_toolcalls.json
 
 # Recorded voice timing samples are local runtime data.
 dashboard/voice_latency.json
+
+# EG bank account map (last four digits); kept on the machine only
+dashboard/finance/eg_bank_accounts.json

@@ -170,6 +170,32 @@ describe("EgFinanceController", () => {
     expect(table.querySelector("td.number").textContent).toBe("-$12.34");
   });
 
+  test("January renders the four bank tabs in report order", async () => {
+    const { controller, nav } = setup((url) =>
+      url.includes("month?") ? JANUARY : MONTHS,
+    );
+    await controller.open();
+    await controller.openMonth("2025-01");
+
+    expect(texts(nav.querySelectorAll(".tab.eg-bank-tab"))).toEqual([
+      "Unassigned",
+    ]);
+    expect(
+      nav.querySelector(".tab.eg-bank-tab").classList.contains("active"),
+    ).toBe(true);
+  });
+
+  test("changing year removes bank tabs from the previous month", async () => {
+    const { controller, nav } = setup((url) =>
+      url.includes("month?") ? JANUARY : MONTHS,
+    );
+    await controller.open();
+    await controller.openMonth("2025-01");
+    nav.querySelectorAll(".tab.eg-year-tab")[0].click();
+
+    expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(0);
+  });
+
   test("bank rows are grey Uncategorized rows until a category is set", async () => {
     const { controller, view } = setup((url) =>
       url.includes("month?") ? JANUARY : MONTHS,
@@ -184,6 +210,42 @@ describe("EgFinanceController", () => {
     expect(tr.querySelector(".eg-vt-category").textContent).toBe(
       "Uncategorized",
     );
+  });
+
+  test("renders only attributed bank tabs and puts unknown banks in Unassigned", async () => {
+    const mixed = {
+      ...JANUARY,
+      transactions: [
+        {
+          id: 1,
+          date: "2025-01-01",
+          description: "A",
+          amount: "-1",
+          bank: "Chase",
+        },
+        {
+          id: 2,
+          date: "2025-01-02",
+          description: "B",
+          amount: "-2",
+          bank: "Mystery Bank",
+        },
+        { id: 3, date: "2025-01-03", description: "C", amount: "-3", bank: "" },
+      ],
+    };
+    const { controller, nav, view } = setup((url) =>
+      url.includes("month?") ? mixed : MONTHS,
+    );
+    await controller.open();
+    await controller.openMonth("2025-01");
+
+    expect(texts(nav.querySelectorAll(".tab.eg-bank-tab"))).toEqual([
+      "Chase",
+      "Unassigned",
+    ]);
+    expect(view.querySelectorAll("tr[data-transaction-id]").length).toBe(2);
+    nav.querySelectorAll(".tab.eg-bank-tab")[0].click();
+    expect(view.querySelectorAll("tr[data-transaction-id]").length).toBe(1);
   });
 
   test("a server error is shown, not swallowed", async () => {
