@@ -65,8 +65,8 @@ export class ReceptionistFailureAlert {
     this._container = null;
     this._bar = null;
     this._barLabel = null;
-    this._hidden = new Set();
-    this._early = new Set(); // unackable keys hidden on this page
+    this._hidden = new Set(); // unackable keys hidden on this page
+    this._early = new Set(); // keys whose card is about a task that has not ended
     this._modelOptionsPromise = null; // fetched once, shared by every card
   }
 
@@ -94,6 +94,7 @@ export class ReceptionistFailureAlert {
         title: alert.title || `${alert.name || alert.agent}: a task failed`,
         text:
           alert.diagnostics || alert.spoken || alert.error || "A task failed.",
+        name: alert.name || alert.agent,
         speech: alert.speech,
         severity: alert.severity || "notice",
         outcome: alert.outcome || "",
@@ -115,11 +116,14 @@ export class ReceptionistFailureAlert {
           existing.early = false;
         }
         if (severityRank(item.severity) > severityRank(existing.severity)) {
-          existing.title = item.title;
-          existing.text = item.text;
-          existing.speech = item.speech || existing.speech;
           existing.severity = item.severity;
-          existing.actionable = item.actionable;
+          if (existing.early || !item.early) {
+            // Once a task has failed, an older "it is stuck" no longer describes it, however severe.
+            existing.title = item.title;
+            existing.text = item.text;
+            existing.speech = item.speech || existing.speech;
+            existing.actionable = item.actionable;
+          }
         }
       } else {
         live.set(key, { ...item, sources: [item] });
@@ -128,6 +132,7 @@ export class ReceptionistFailureAlert {
     for (const err of payload?.errors || []) {
       live.set(`${err.agent}:unreadable`, {
         agent: err.agent,
+        name: err.name || err.agent,
         ids: null,
         title: `${err.name || err.agent} can't read her failure alerts`,
         text: err.error || "unknown error",
@@ -212,10 +217,7 @@ export class ReceptionistFailureAlert {
 
   _announce(alert) {
     try {
-      this._speech?.speak?.(
-        alert.speech || `${alert.title}. ${alert.text}`,
-        alert.agent,
-      );
+      this._speech?.speak?.(alert.speech || plainSpeech(alert), alert.agent);
     } catch {
       // speech is a courtesy; the card is the record
     }
@@ -646,7 +648,24 @@ const EARLY_KINDS = new Set([
   "task_running_too_long",
   "task_worker_lost",
   "task_retried",
+  // the ADW supervisor's own steps before a task has ended
+  "task_warn",
+  "task_recommend",
+  "task_diagnose",
+  "task_incident",
+  "task_unreadable",
 ]);
+
+/** For an alert that brings no speech of its own. Its title and text may quote an error or somebody's
+ * private words, and speech goes to an online voice service, so they are shown and never spoken. */
+function plainSpeech(alert) {
+  const name = /^[A-Za-z][\w .'-]{0,39}$/.test(alert.name || "")
+    ? alert.name
+    : "The dashboard";
+  return alert.outcome === "succeeded"
+    ? `${name} finished a task.`
+    : `${name} has an alert. See the dashboard.`;
+}
 const HEARD_KEY = "receptionist-failure-alerts:heard";
 const LONG_TEXT = 180;
 const CLAMPED = {

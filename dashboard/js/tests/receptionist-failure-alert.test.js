@@ -294,6 +294,56 @@ describe("ReceptionistFailureAlert", () => {
     expect(reloaded.cards().length).toBe(1);
   });
 
+  test("an alert without speech is announced without its title or text", async () => {
+    const t = setup({
+      alerts: [
+        {
+          id: "f",
+          agent: "factory",
+          name: "Factory",
+          title: "ValueError: password=FAKE",
+          spoken: "password=FAKE",
+        },
+      ],
+      errors: [{ agent: "sydney", name: "Sydney", error: "password=FAKE" }],
+    });
+    await t.alert.poll();
+    expect(t.spoken.map(([text]) => text)).toEqual([
+      "Factory has an alert. See the dashboard.",
+      "Sydney has an alert. See the dashboard.",
+    ]);
+  });
+
+  test("a failure is spoken whatever the order or severity of an older stuck alert", async () => {
+    const base = { agent: "bridge", task_id: "t_1234567890ab" };
+    const failed = {
+      ...base,
+      id: "f",
+      kind: "task_failed",
+      severity: "notice",
+      title: "failed",
+      speech: "It failed.",
+    };
+    for (const kind of ["task_queued_too_long", "task_warn", "task_incident"]) {
+      const stuck = {
+        ...base,
+        id: "q",
+        kind,
+        severity: "urgent",
+        title: "stuck",
+        speech: "It is stuck.",
+      };
+      const t = setup({ alerts: [stuck], errors: [] });
+      await t.alert.poll();
+      t.set({ alerts: [failed, stuck], errors: [] });
+      await t.alert.poll();
+      expect(t.spoken.map(([text]) => text)).toEqual([
+        "It is stuck.",
+        "It failed.",
+      ]);
+    }
+  });
+
   test("only a failure is red: a Bridge task that succeeded gets the calm card", async () => {
     const done = {
       id: "bridge-t_ok",

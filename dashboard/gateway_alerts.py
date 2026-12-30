@@ -60,22 +60,14 @@ SPOKEN_REASONS = tuple((re.compile(pattern, re.I), phrase) for pattern, phrase i
 ))
 
 
-def _brief(value: Any, limit: int = 40) -> str:
-    if not isinstance(value, str):
-        return ''
-    line = ' '.join(value.strip().split('\n', 1)[0].split())
-    line = re.sub(r'\b(?:t_|rq_)\S+|\b(?:adw|n8n)[-_][0-9a-f]{6,}\b|\b[0-9a-f]{12,}\b', 'ID', line, flags=re.I)
-    return line if len(line) <= limit else line[:limit].rpartition(' ')[0] or line[:limit]
+KEY_SHAPED = re.compile(r'^(sk|pk|gh[a-z]|xox[a-z]|AKIA)[-_A-Z0-9]|(?=\w*\d)(?=\w*[A-Za-z])\w{16,}')
 
 
-def _title(value: Any) -> str:
-    """A task's title, or nothing when it holds what a plain title does not: an address, a pair, a long number."""
-    return '' if re.search(r'[=@:/\\]|\d{4,}|[^\s-]{25,}', str(value)) else _brief(value)
-
-
-def _label(value: Any) -> str:
-    """An agent, operation or computer name: one short word, never a sentence."""
-    return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z][\w.-]{0,39}', value) else ''
+def _label(value: Any, words: int = 1) -> str:
+    """An agent, operation, worker or computer name: a word or two, never a sentence and nothing shaped like a key."""
+    named = isinstance(value, str) and len(value) <= 40 and re.fullmatch(
+        r'[A-Za-z][\w.-]*(?: [A-Za-z][\w.-]*){0,%d}' % (words - 1), value)
+    return value if named and not KEY_SHAPED.search(value) else ''
 
 
 def _spoken_reason(error: Any) -> str:
@@ -85,17 +77,16 @@ def _spoken_reason(error: Any) -> str:
 
 
 def _failure_speech(alert: dict, details: dict) -> str:
+    """Names and a fixed reason. A task's title is somebody's free text, so it is on the card and not in the voice."""
     agent, operation = _label(details.get('agent')), _label(details.get('operation'))
-    private = agent in request_privacy.PRIVATE_AGENTS
-    titles = () if private else (details.get('task_name'), details.get('request_title'))
-    name = next((text for value in titles if (text := _title(value))), operation or 'unnamed task')
-    host = _label(details.get('machine')) or _label(details.get('host')) or 'unknown'
+    private = agent.lower() in request_privacy.PRIVATE_AGENTS
+    host = _label(details.get('machine'), 2) or _label(details.get('host'), 2) or 'unknown'
     match = re.fullmatch(r't_([0-9a-f]{6,24})', str(alert.get('task_id')))
     suffix = match[1][-6:] if match else 'unknown'
     refused = alert['kind'] == 'task_rejected'
     reason = 'withheld' if private else _spoken_reason(details.get('error'))
     said = '' if refused and reason == 'see the dashboard' else f'Reason {reason}. '
-    return (f"Bridge, {name} {'refused' if refused else 'failed'}. Agent {agent or 'unknown'}, host {host}. "
+    return (f"Bridge, {operation or 'a task'} {'refused' if refused else 'failed'}. Agent {agent or 'unknown'}, host {host}. "
             f'{said}Task ID ending {suffix}.')
 
 
@@ -195,8 +186,9 @@ class GatewayAlertSource:
             if ids:
                 diagnostic += ' ' + ' '.join(ids)
         elif alert.get('kind') == 'worker_silent':
-            worker = _brief(details.get('worker')) or 'Unknown worker'
-            speech = f"Bridge, {worker.split(' (')[0]} stopped checking in."
+            quoted = re.match(r"Worker '([^']*)'", str(details.get('worker')))
+            worker = _label(quoted[1]) if quoted else ''
+            speech = f"Bridge, {f'worker {worker}' if worker else 'a worker'} stopped checking in."
         elif short_id:
             label = 'Request' if short_id[1] == 'rq' else 'Task'
             spoken_id = f'{label} {short_id[2][:6]}'
