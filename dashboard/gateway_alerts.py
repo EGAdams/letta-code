@@ -95,8 +95,36 @@ def _failure_speech(alert: dict, details: dict) -> str:
             f'{said}Task ID ending {suffix}.')
 
 
-def _shown(alert: dict, details: dict) -> tuple[str, str]:
+def _open_requests(payload: dict) -> dict[str, dict]:
+    """The reply's open requests by id. One whose steps cannot be read is left out, so it counts as unknown."""
+    requests = payload.get('requests')
+    return {row['request_id']: row for row in _rows(requests.get('open') if isinstance(requests, dict) else None)
+            if isinstance(row.get('request_id'), str)
+            and all(isinstance(row.get(key), list) and all(isinstance(part, dict) and part.get('agent') for part in row[key])
+                    for key in ('deliverables', 'child_tasks'))}
+
+
+def _withheld(alert: dict, details: dict, requests: dict[str, dict]) -> str:
+    """Why the words of an alert about a request may not be shown, or ''. A step's error becomes the request's
+    blocker while the alert names only the client, so the request itself says whose words these may be."""
+    if not details.get('request_id') and not alert['kind'].startswith('request_'):
+        return ''
+    if alert['kind'] in BRIDGE_KINDS or alert.get('problem') == request_privacy.WITHHELD:
+        return ''
+    request = requests.get(str(details.get('request_id')))
+    if request is None:
+        return 'What it waits for is withheld here: the Bridge did not say whose work is in this request.'
+    if request_privacy.names_private_agent(request):
+        return 'What it waits for is withheld here: private work is part of this request.'
+    return ''
+
+
+def _shown(alert: dict, details: dict, requests: dict[str, dict]) -> tuple[str, str]:
     """(card text, prompt text) for one alert. The gateway's advice is its own wording; the problem quotes the work."""
+    withheld = _withheld(alert, details, requests)
+    if withheld:
+        withheld = f"{withheld} {where_to_read(alert.get('task_id'), details.get('request_id'))}"
+        return withheld, withheld
     problem, action = str(alert.get('problem') or ''), str(alert.get('recommended_action') or '')
     waiting = re.findall(r'\(waiting on ([^)]+)\)', problem)
     agents = [details.get('agent'), details.get('responsible'), *waiting]
@@ -151,7 +179,8 @@ class GatewayAlertSource:
             return {'ok': False, 'reachable': True, 'alerts': [], 'error': f'{type(exc).__name__}'}
         if not isinstance(payload, dict) or not isinstance(payload.get('alerts'), list):
             return {'ok': False, 'reachable': True, 'alerts': [], 'error': 'malformed gateway alerts reply'}
-        cards = [self._card(request_privacy.shield_alert(a)) for a in payload['alerts']
+        requests = _open_requests(payload)
+        cards = [self._card(request_privacy.shield_alert(a), requests) for a in payload['alerts']
                  if isinstance(a, dict) and a.get('alert_id') and not a.get('acknowledged')]
         return {'ok': True, 'reachable': True, 'alerts': cards}
 
@@ -191,7 +220,7 @@ class GatewayAlertSource:
         return out
 
     @staticmethod
-    def _card(alert: dict) -> dict[str, Any]:
+    def _card(alert: dict, requests: dict[str, dict] | None = None) -> dict[str, Any]:
         alert = {**alert, 'kind': str(alert.get('kind'))}
         what = KIND_TITLES.get(str(alert.get('kind')), 'something needs attention')
         severity = str(alert.get('severity') or 'notice')
@@ -199,7 +228,7 @@ class GatewayAlertSource:
         subject = details.get('request_id') or alert.get('task_id') or ''
         short_id = re.fullmatch(r'(rq|t)_([0-9a-f]{6,24})', str(subject))
         speech = f'Bridge alert: {what}.'
-        diagnostic, prompt_text = _shown(alert, details)
+        diagnostic, prompt_text = _shown(alert, details, requests or {})
         if alert.get('kind') in ('task_failed', 'task_rejected', 'task_crashed', 'device_task_failed'):
             speech = _failure_speech(alert, details)
             ids = [f'{key}={str(details[key])[:80]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id')

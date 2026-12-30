@@ -52,7 +52,7 @@ def test_spoken_request_mentions_human_input_only_when_required():
              'problem': 'Full diagnostics here', 'recommended_action': 'Detailed next step'}
     assert GatewayAlertSource._card(alert)['speech'] == 'Request 123456 is blocked.'
     details['human_action'] = True
-    card = GatewayAlertSource._card(alert)
+    card = GatewayAlertSource._card(alert, {details['request_id']: {'deliverables': [], 'child_tasks': []}})
     assert card['speech'] == 'Request 123456 is blocked and needs your input.'
     assert card['spoken'] == 'Full diagnostics here Detailed next step'
 
@@ -257,3 +257,66 @@ def test_the_bridges_own_trouble_is_shown_even_without_a_registry(tmp_path, monk
     card = GatewayAlertSource._card(dict(alert_id='b', kind='worker_silent', problem='Worker lab is silent', details={}))
     assert card['spoken'] == 'Worker lab is silent' and 'prompt_text' not in card
     assert 'boom' not in str(_task_card('boom', agent='codex'))
+
+
+RQ = 'rq_0123456789abcdef01234567'
+BLOCKER = 'Send the letter: task t_0123456789abcdef01234567 failed: dear Ann, about the loan'
+MISSING = object()
+
+
+def _open_request(agent='codex', children=(), **changes):
+    return {'request_id': RQ, 'owner_ref': 'mine', 'phase': 'blocked', 'responsible': 'oauth: ChatGPT', 'blocked_on': BLOCKER,
+            'deliverables': [{'key': 'd1', 'agent': 'codex', 'status': 'met'}, {'key': 'd2', 'agent': agent, 'status': 'failed'}],
+            'child_tasks': [{'task_id': 't_1', 'agent': a} for a in children], **changes}
+
+
+def _blocked_card(tmp_path, monkeypatch, requests, kind='request_blocked'):
+    """Through alerts(), as the gateway sends it: the alert names only the client as responsible."""
+    monkeypatch.setenv('BRIDGE_OWN_OWNER_REFS', 'mine')
+    payload = {'alerts': [{'alert_id': 'al_1', 'kind': kind, 'owner_ref': 'mine', 'severity': 'urgent',
+                           'problem': f'Request {RQ} "Letters" is blocked: {BLOCKER}; no progress for 3 min.',
+                           'recommended_action': f'Clear the blocker: {BLOCKER}',
+                           'details': {'request_id': RQ, 'responsible': 'oauth: ChatGPT', 'phase': 'blocked', 'pending': [BLOCKER]}}]}
+    if requests is not MISSING:
+        payload['requests'] = requests
+    out = _source(tmp_path).alerts(opener=lambda request, timeout=None: _Response(json.dumps(payload).encode()))
+    assert out['ok'] and len(out['alerts']) == 1            # whatever is withheld, the alert is there
+    return out['alerts'][0]
+
+
+def _assert_withheld(card):
+    assert 'Ann' not in str(card) and 'loan' not in str(card)
+    assert f'request_status ({RQ})' in card['spoken'] and card['request_id'] == RQ
+    assert card['speech'] == 'Request 012345 is blocked.'
+
+
+@pytest.mark.parametrize('request_row', [
+    _open_request('yolanda'), _open_request('dad-email'), _open_request(children=['codex', 'notes']),
+    _open_request(blocked_owner='Cashy on R46'), _open_request(responsible='the dad-email worker (task t_1, running)')])
+def test_a_private_steps_error_never_leaves_inside_its_requests_blocker(tmp_path, monkeypatch, request_row):
+    _assert_withheld(_blocked_card(tmp_path, monkeypatch, {'open': [request_row]}))
+
+
+@pytest.mark.parametrize('requests', [
+    MISSING, None, 5, {}, {'open': None}, {'open': 'x'}, {'open': []}, {'open': [7]},
+    {'open': [_open_request(request_id='rq_other')]}, {'open': [], 'recently_closed': [_open_request()]},
+    {'open': [_open_request(deliverables=None)]}, {'open': [_open_request(child_tasks=5)]},
+    {'open': [_open_request(deliverables=['x'])]}, {'open': [_open_request(deliverables=[{'key': 'd1'}])]}])
+def test_a_blocker_is_withheld_when_the_bridge_does_not_say_whose_work_it_is(tmp_path, monkeypatch, requests):
+    _assert_withheld(_blocked_card(tmp_path, monkeypatch, requests))
+
+
+def test_an_ordinary_request_keeps_its_blocker_and_its_next_step(tmp_path, monkeypatch):
+    for kind in ('request_blocked', 'request_stalled'):
+        card = _blocked_card(tmp_path, monkeypatch, {'open': [_open_request(children=['codex', 'claude-sonnet'])]}, kind)
+        assert BLOCKER in card['spoken'] and f'Clear the blocker: {BLOCKER}' in card['spoken']
+        assert 'prompt_text' not in card
+
+
+def test_another_accounts_alert_still_says_who_can_read_it(tmp_path, monkeypatch):
+    card = _blocked_card(tmp_path, monkeypatch, {'open': [_open_request('yolanda')]})
+    monkeypatch.setenv('BRIDGE_OWN_OWNER_REFS', 'else')
+    from monitoring import request_privacy
+    foreign = GatewayAlertSource._card(request_privacy.shield_alert(
+        {'alert_id': 'a', 'kind': 'request_blocked', 'owner_ref': 'mine', 'problem': BLOCKER, 'details': {'request_id': RQ}}))
+    assert 'Ann' not in str(foreign) and 'Its own account can read it.' in foreign['spoken'] and card

@@ -109,8 +109,8 @@ def _agents(request: dict) -> set[str]:
 
 
 def names_private_agent(request: dict) -> bool:
-    people = {str(request.get('responsible')), str(request.get('blocked_owner'))}
-    return bool((_agents(request) | people) & PRIVATE_AGENTS)
+    """Whether a private agent owns it, holds it or did any step of it: a failed step's error becomes its blocker."""
+    return any(is_private_agent(name) for name in (*_agents(request), request.get('responsible'), request.get('blocked_owner')))
 
 
 def shield(request: dict) -> dict:

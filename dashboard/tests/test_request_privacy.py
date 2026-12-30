@@ -42,7 +42,8 @@ def test_only_a_known_owner_mark_is_eg():
 
 def test_agent_progress_also_withholds_egs_requests_with_a_private_agent():
     assert privacy.for_agent_progress(request())['title'] == SECRET
-    for row in (request(agent='dad-email'), request(responsible='yolanda'), request(blocked_owner='notes')):
+    for row in (request(agent='dad-email'), request(responsible='yolanda'), request(blocked_owner='notes'),
+                request(blocked_owner='Cashy on R46'), request(responsible='the dad-email worker (task t_1, running)')):
         assert SECRET not in json.dumps(privacy.for_agent_progress(row))
         assert privacy.for_dashboard(row)['title'] == SECRET
 
@@ -96,7 +97,7 @@ def test_the_reader_behind_agent_progress_never_holds_foreign_words():
 
 
 def test_the_alert_strip_and_supervision_are_shielded(tmp_path):
-    payload = {'alerts': [alert(DAD, 'device_task_failed', task_id='t_1'), alert(alert_id='al_2')],
+    payload = {'alerts': [alert(DAD, 'device_task_failed', task_id='t_1'), alert(alert_id='al_2', details={'request_id': OWN_ID})],
                'requests': {'open': [request(DAD, request_id=DAD_ID), request(title='EG work', next_action='')],
                             'recently_closed': [request(DAD, request_id=DAD_ID)]}}
     (tmp_path / 'token').write_text('x')
