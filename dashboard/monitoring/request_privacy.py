@@ -10,6 +10,7 @@ field at the gateway is hidden until someone allows it here.
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 #: Their work touches mail, notes or another person's computer: their words stay off Agent Progress.
@@ -25,6 +26,13 @@ EG_OWNER_REFS = frozenset({
     '173dbf6d6df5',   # Sydney
     '3ed4b7b9cf1a',   # Sheila
 })
+
+
+
+def is_private_agent(name: Any) -> bool:
+    """By registry name or display name, however it is written: 'dad-email', 'Dad Email', 'YOLANDA'."""
+    return isinstance(name, str) and re.sub(r'[\s_]+', '-', name.strip().lower()) in PRIVATE_AGENTS
+
 
 TITLE = 'Private request (details withheld)'
 WITHHELD = 'Details withheld (private request).'

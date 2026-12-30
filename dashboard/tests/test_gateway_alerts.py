@@ -191,3 +191,44 @@ def test_names_ids_and_odd_kinds():
     assert GatewayAlertSource._card(dict(alert_id='d', kind=['task_failed']))['speech']
     refused = dict(alert_id='e', kind='task_rejected', details=dict(operation='inspect', error='refused by the worker: no'))
     assert GatewayAlertSource._card(refused)['speech'].count('refused') == 1
+
+
+def _task_card(problem, **details):
+    return GatewayAlertSource._card(dict(alert_id='a', kind='task_failed', task_id='t_1234567890abcdef', problem=problem,
+                                         recommended_action='Tell EG.', details=details))
+
+
+def test_a_private_agents_words_are_on_neither_card_nor_prompt():
+    for agent in ('yolanda', 'Yolanda', 'Dad Email'):
+        card = _task_card('send failed: dear Ann, about the loan', agent=agent, error='dear Ann')
+        assert 'Ann' not in str(card)
+        assert 'get_agent_task_result (t_1234567890abcdef)' in card['spoken']
+
+
+def test_a_request_waiting_on_private_work_is_withheld_too():
+    for details, problem in (({'responsible': 'Yolanda'}, 'Letter to Ann is stuck'),
+                             ({'responsible': 'EG'}, 'Letter to Ann is blocked: x (waiting on yolanda); no progress')):
+        card = GatewayAlertSource._card(dict(alert_id='a', kind='request_blocked', problem=problem,
+                                             recommended_action='Clear the blocker: Ann',
+                                             details={'request_id': 'rq_1', **details}))
+        assert 'Ann' not in str(card) and 'request_status (rq_1)' in card['spoken']
+
+
+def test_credentials_are_withheld_and_the_card_still_says_where_to_read_it():
+    for secret in ('https://user:FAKE1x@host/ refused', 'the password is FAKE1x', 'token=FAKE1x', 'pull https://FAKE1x7890abcdefgh@host/'):
+        card = _task_card(f'inspect failed: {secret}', agent='codex')
+        assert 'FAKE1x' not in str(card)
+        assert 'get_agent_task_result (t_1234567890abcdef)' in card['spoken'] and 'Tell EG.' in card['spoken']
+        assert 'prompt_text' not in card
+
+
+def test_work_nobody_is_named_for_reaches_the_card_but_not_the_prompt():
+    card = _task_card('send failed: dear Ann')
+    assert 'dear Ann' in card['spoken']
+    assert 'Ann' not in card['prompt_text'] and 't_1234567890abcdef' in card['prompt_text']
+    silent = GatewayAlertSource._card(dict(alert_id='b', kind='worker_silent', problem='Worker lab is silent', details={}))
+    assert 'prompt_text' not in silent                             # the Bridge's own trouble is nobody's work
+
+
+def test_an_id_shaped_like_text_is_left_off():
+    assert 'dear' not in str(_task_card('x', agent='codex', adw_id='dear Ann'))

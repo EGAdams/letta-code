@@ -88,7 +88,7 @@ class _Holds:
     def __init__(self, reasons):
         self.reasons, self.asked = reasons, None
 
-    def holds(self, texts):
+    def holds(self, texts, request_ids=None):
         self.asked = texts
         return {k: v for k, v in self.reasons.items() if k in texts}
 
@@ -106,3 +106,25 @@ def test_collect_says_which_alerts_need_their_owner_and_keeps_them_listed():
     assert holds.asked == {'task:t_1': 'why', 'sydney:a1': 'plan failed', 'bridge:unreadable': 'timed out'}
     assert [a.get('needs_owner') for a in out['alerts']] == ['a repair', None, None]
     assert out['errors'][0]['needs_owner'] == 'network'
+
+
+def test_a_receptionists_alert_withholds_a_private_recipients_error_and_credentials():
+    def one(recipient, error):
+        alert = {'id': 'a', 'task_id': 't_1', 'recipient': recipient, 'error': error, 'diagnostics': error,
+                 'spoken': 'Task failed.', 'speech': 'Task failed.'}
+        return receptionist_alerts.collect({'toyota': _Fake('Toyota', {'ok': True, 'alerts': [alert]})})['alerts'][0]
+    assert 'Ann' not in str(one('Yolanda', 'dear Ann')) and 't_1' in one('Yolanda', 'dear Ann')['diagnostics']
+    assert 'zz9' not in str(one('sonnet', 'https://me:zz9@host failed'))
+    assert one('sonnet', 'boom')['diagnostics'] == 'boom'
+    assert one('sonnet', 'boom')['speech'] == 'Task failed.'
+
+
+def test_collect_passes_the_request_an_alert_is_about():
+    class Asked(_Holds):
+        def holds(self, texts, request_ids=None):
+            self.request_ids = request_ids
+            return {}
+    asked = Asked({})
+    receptionist_alerts.collect({'bridge': _Fake('B', {'ok': True, 'alerts': [
+        {'id': 'al_1', 'spoken': 's', 'request_id': 'rq_1'}, {'id': 'al_2', 'spoken': 's'}]})}, asked)
+    assert asked.request_ids == {'bridge:al_1': 'rq_1'}

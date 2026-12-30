@@ -94,6 +94,7 @@ export class ReceptionistFailureAlert {
         title: alert.title || `${alert.name || alert.agent}: a task failed`,
         text:
           alert.diagnostics || alert.spoken || alert.error || "A task failed.",
+        promptText: alert.prompt_text || "",
         name: alert.name || alert.agent,
         speech: alert.speech,
         severity: alert.severity || "notice",
@@ -112,6 +113,7 @@ export class ReceptionistFailureAlert {
         if (existing.early && !item.early) {
           existing.title = item.title;
           existing.text = item.text;
+          existing.promptText = item.promptText;
           existing.speech = item.speech || existing.speech;
           existing.early = false;
         }
@@ -121,6 +123,7 @@ export class ReceptionistFailureAlert {
             // Once a task has failed, an older "it is stuck" no longer describes it, however severe.
             existing.title = item.title;
             existing.text = item.text;
+            existing.promptText = item.promptText;
             existing.speech = item.speech || existing.speech;
             existing.actionable = item.actionable;
           }
@@ -157,6 +160,12 @@ export class ReceptionistFailureAlert {
         this._cards.delete(key);
         this._hidden.delete(key);
         this._early.delete(key);
+      }
+      const shown = this._cards.get(key);
+      if (shown && shown._alert.needsOwner !== alert.needsOwner) {
+        // Who has to act has changed. Same alert, so it is redrawn and not said again.
+        this._removeCard(shown);
+        this._cards.set(key, this._card(key, alert));
       }
       if (this._cards.has(key) || this._hidden.has(key)) continue;
       if (alert.early) this._early.add(key);
@@ -552,15 +561,25 @@ export class ReceptionistFailureAlert {
     const prompt = promptBox.value;
     let response;
     try {
-      response = await this._http.postJSON("/api/alert-remediation/dispatch", {
+      const url = "/api/alert-remediation/dispatch";
+      const body = {
         alert_key: key,
         model_id: modelSelect.value,
         prompt,
         title: alert.title || "",
         agent: alert.agent || "",
         task_id: (alert.ids || [])[0] || "",
-        ...(alert.requestId ? { request_id: alert.requestId } : {}),
-      });
+      };
+      response = alert.requestId
+        ? await this._http
+            .postJSON(url, { ...body, request_id: alert.requestId })
+            .catch((err) => {
+              // A server rolled back to before request_id refuses the body, so nothing was sent.
+              if (!/^HTTP 400\b[\s\S]*request_id/.test(err?.message || ""))
+                throw err;
+              return this._http.postJSON(url, body);
+            })
+        : await this._http.postJSON(url, body);
     } catch (err) {
       status.textContent = `Could not reach the dashboard to dispatch (${err?.message || err}). Copy the prompt below instead.`;
       execute.disabled = false;
@@ -578,6 +597,8 @@ export class ReceptionistFailureAlert {
         this._now(),
         execute,
       );
+    } else if (response?.needs_owner) {
+      status.textContent = `Needs its owner. ${response.detail || response.error}`; // stays disabled
     } else {
       status.textContent = `Not executed: ${response?.detail || response?.error || "the agent could not be dispatched"}. Copy the prompt below instead.`;
       execute.disabled = false;
@@ -610,10 +631,11 @@ export class ReceptionistFailureAlert {
       }
       const since = minutes(this._now() - startedAt);
       if (live?.ok && live.terminal) {
-        execute.disabled = live.succeeded === true; // a task that died may be tried again
+        // a task that died may be tried again, until the server says its owner must act
+        execute.disabled = live.succeeded === true || Boolean(live.needs_owner);
         status.textContent = live.succeeded
           ? `Completed — task ${taskId} succeeded after ${since}.${live.summary ? ` ${live.summary}` : ""}`
-          : `Agent task ${taskId} ended ${live.state}${live.detail ? `: ${live.detail}` : ""}.`;
+          : `Agent task ${taskId} ended ${live.state}${live.detail ? `: ${live.detail}` : ""}.${live.needs_owner ? ` Needs its owner. ${live.needs_owner}` : ""}`;
         return;
       }
       if (live?.ok) {

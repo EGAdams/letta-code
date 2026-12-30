@@ -193,13 +193,12 @@ def test_from_environment_wires_the_bridge_runner_as_its_status_reader(monkeypat
 @pytest.mark.parametrize(('state', 'succeeded', 'retried'), [
     ('failed', False, True), ('succeeded', True, False), ('running', None, False)])
 def test_only_a_task_that_ended_without_success_can_be_dispatched_again(tmp_path, state, succeeded, retried):
-    service, runner = _service(tmp_path, RemediationOutcome(ok=True, task_id='t1', status='queued'))
-    service._status_reader = FakeStatusReader(RemediationStatus(
-        ok=True, task_id='t1', state=state, terminal=succeeded is not None, succeeded=succeeded))
-    for _ in range(3):
-        result = service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p'})
+    service, runner = _repairs(tmp_path, FakeStatusReader(RemediationStatus(
+        ok=True, task_id='', state=state, terminal=succeeded is not None, succeeded=succeeded)))
+    for _ in range(6):
+        result = _click(service, 'a1')
     assert result['already_submitted'] is not retried
-    assert [c[0] for c in runner.calls] == (['a1', 'a1:retry2', 'a1:retry3'] if retried else ['a1'])
+    assert runner.calls == (['a1', 'a1:retry2'] if retried else ['a1'])
 
 
 def test_a_retry_the_bridge_refuses_keeps_the_next_click_on_a_fresh_key(tmp_path):
@@ -288,7 +287,9 @@ def test_a_network_outage_is_not_a_coding_task(tmp_path, error):
 
 
 @pytest.mark.parametrize(('key', 'error'), [
-    ('toyota:unreadable', 'PermissionError'), ('bridge:unreadable', 'malformed gateway alerts reply'),
+    ('toyota:unreadable', 'TimeoutError: timed out'), ('sydney:unreadable', '[Errno 111] Connection refused'),
+    ('factory:fw-db', "Can't connect to MySQL server on '127.0.0.1' ([Errno 111] Connection refused)"),
+    ('factory:fw-unit', 'systemctl timed out after 10 s'), ('toyota:unreadable', 'PermissionError'), ('bridge:unreadable', 'malformed gateway alerts reply'),
     ('task:t_other', 'the test timed out waiting for a lock')])
 def test_other_failures_can_still_be_dispatched(tmp_path, key, error):
     service, runner = _repairs(tmp_path)
@@ -332,3 +333,117 @@ def test_two_clicks_at_once_through_separate_services_dispatch_once(tmp_path):
     for thread in threads:
         thread.join()
     assert runner.calls == ['a1']
+
+
+class States:
+    """What the Bridge says about each repair; anything not named is still running."""
+
+    def __init__(self, **ended):
+        self.ended = ended
+
+    def status(self, task_id):
+        detail = self.ended.get(task_id)
+        if detail is None:
+            return RemediationStatus(ok=True, task_id=task_id, state='running', terminal=False)
+        worked = detail == 'worked'
+        return RemediationStatus(ok=True, task_id=task_id, state='succeeded' if worked else 'failed', terminal=True,
+                                 succeeded=worked, detail='' if worked else detail)
+
+
+def test_new_alerts_for_one_request_share_one_running_repair(tmp_path):
+    service, runner = _repairs(tmp_path, States())
+    _click(service, 'bridge:al_1', request_id='rq_1')
+    second = _click(service, 'bridge:al_2', request_id='rq_1')
+    assert second['already_submitted'] is True and second['task_id'] == 't_1'
+    assert service.status('bridge:al_2')['task_id'] == 't_1'     # its card follows the same repair
+    _click(service, 'bridge:al_3', request_id='rq_other')
+    assert runner.calls == ['bridge:al_1', 'bridge:al_3']
+
+
+def test_an_alert_whose_own_repair_failed_follows_the_one_now_running(tmp_path):
+    service, runner = _repairs(tmp_path, States(t_1='boom'))
+    _click(service, 'bridge:al_1', request_id='rq_1')
+    _click(service, 'bridge:al_2', request_id='rq_1')
+    assert runner.calls == ['bridge:al_1', 'bridge:al_2']
+    assert _click(service, 'bridge:al_1', request_id='rq_1')['task_id'] == 't_2'
+    assert service.status('bridge:al_1')['task_id'] == 't_2'
+
+
+def test_two_failed_repairs_of_a_request_send_it_to_its_owner(tmp_path):
+    service, runner = _repairs(tmp_path, States(t_1='boom', t_2='boom'))
+    _click(service, 'bridge:al_1', request_id='rq_1')
+    _click(service, 'bridge:al_2', request_id='rq_1')
+    assert 'needs its owner' in service.status('bridge:al_2')['needs_owner']
+    refused = _click(service, 'bridge:al_3', request_id='rq_1')
+    assert refused['error'] == 'repair_needs_owner' and refused['needs_owner'] is True and 'rq_1' in refused['detail']
+    assert len(runner.calls) == 2
+    # an alert never clicked says so on its card, without asking the Bridge
+    service._status_reader = None
+    assert 'rq_1' in service.holds({'bridge:al_9': 'x'}, {'bridge:al_9': 'rq_1'})['bridge:al_9']
+    assert service.holds({'bridge:al_9': 'x'}, {'bridge:al_9': 'rq_2'}) == {}
+
+
+def test_a_repair_that_worked_starts_the_count_again(tmp_path):
+    clock = iter(range(1000, 2000))
+    service, runner = _repairs(tmp_path, States(t_1='boom', t_2='worked', t_3='boom'))
+    service._clock = lambda: float(next(clock))
+    for n in range(1, 5):
+        assert _click(service, f'bridge:al_{n}', request_id='rq_1')['ok'] is True
+    assert len(runner.calls) == 4
+
+
+@pytest.mark.parametrize('stopped', [
+    "ResultError: Claude Code returned an error result: You've hit your session limit \u00b7 resets 11pm (exit code: 1)",
+    "claude stopped with success: You've hit your weekly limit \u00b7 resets 3am", 'Not logged in \u00b7 Please run /login'])
+def test_a_repair_agent_that_could_not_run_does_not_use_up_an_attempt(tmp_path, stopped):
+    service, runner = _repairs(tmp_path, States(t_1=stopped, t_2=stopped, t_3='boom', t_4='boom'))
+    for _ in range(6):
+        result = _click(service, 'a1')
+    assert len(runner.calls) == 4 and result['error'] == 'repair_needs_owner'
+
+
+@pytest.mark.parametrize('report', ['BLOCKED: Not logged in on tty2, EG must sign in',
+                                    'the test shows the user gets Invalid API key'])
+def test_a_repair_that_reports_a_sign_in_problem_still_counts(tmp_path, report):
+    service, runner = _repairs(tmp_path, States(t_1=report, t_2=report))
+    for _ in range(4):
+        _click(service, 'a1')
+    assert len(runner.calls) == 2
+
+
+@pytest.mark.parametrize('damage', [b'{"bridge:al_1": {"status": "subm', b'[]', b'{"a": 1}', b'', b'\xff\xfe'])
+def test_a_damaged_ledger_is_set_aside_and_stops_dispatch_until_someone_looks(tmp_path, damage):
+    ledger = tmp_path / 'state.json'
+    ledger.write_bytes(damage)
+    service, runner = _repairs(tmp_path)
+    for _ in range(2):                                   # the second click finds no ledger at all
+        result = _click(service, 'a1')
+        assert result['error'] == 'repair_record_damaged' and result['needs_owner'] is True
+    [aside] = tmp_path.glob('state.damaged-*')
+    assert aside.read_bytes() == damage and str(aside) in result['detail']
+    assert str(aside) in service.holds({'a1': 'x'})['a1']
+    assert runner.calls == []
+    aside.rename(tmp_path / 'looked-at.json')            # a person dealt with it
+    assert _click(service, 'a1')['ok'] is True
+
+
+def test_a_ledger_that_cannot_be_read_is_left_alone_and_stops_dispatch(tmp_path):
+    (tmp_path / 'state.json').mkdir()                    # any OSError but "not there"
+    service, runner = _repairs(tmp_path)
+    assert _click(service, 'a1')['error'] == 'repair_record_damaged'
+    assert service.holds({'a1': 'x'}) and service.status('a1')['ok'] is False
+    assert (tmp_path / 'state.json').is_dir() and runner.calls == []
+
+
+def test_a_repair_sent_as_the_ledger_breaks_is_still_recorded(tmp_path):
+    service, runner = _repairs(tmp_path)
+    _click(service, 'a0')
+    real = runner.run
+
+    def run(*args):
+        (tmp_path / 'state.json').write_text('{')
+        return real(*args)
+    runner.run = run
+    assert _click(service, 'a1')['ok'] is True
+    assert json.loads((tmp_path / 'state.json').read_text())['a1']['task_id'] == 't_2'
+    assert _click(service, 'a2')['error'] == 'repair_record_damaged'

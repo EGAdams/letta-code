@@ -468,6 +468,8 @@ function setupExecute({
       posts.push([url, body]);
       if (url === "/api/alert-remediation/dispatch") {
         if (dispatchResponse instanceof Error) throw dispatchResponse;
+        if (typeof dispatchResponse === "function")
+          return dispatchResponse(body);
         return dispatchResponse;
       }
       return { ok: true };
@@ -528,6 +530,21 @@ describe("ReceptionistFailureAlert — needs its owner", () => {
     expect(notes[1]).toContain("Network down.");
   });
 
+  test("a card already on screen changes when its owner must act, and is not said twice", async () => {
+    const t = setup({ ok: true, alerts: [PLAN] });
+    await t.alert.poll();
+    t.set({
+      ok: true,
+      alerts: [{ ...PLAN, needs_owner: "2 repairs failed." }],
+    });
+    await t.alert.poll();
+    expect(t.cards().length).toBe(1);
+    expect(
+      t.cards()[0].querySelector(".receptionist-failure-alert-execute"),
+    ).toBeNull();
+    expect(t.spoken.length).toBe(1);
+  });
+
   test("the reason survives merging two alerts about one task", async () => {
     const t = setup({
       ok: true,
@@ -544,7 +561,92 @@ describe("ReceptionistFailureAlert — needs its owner", () => {
   });
 });
 
+describe("ReceptionistFailureAlert — what the prompt may carry", () => {
+  test("text the server keeps from the agent is on the card and not in the prompt, also after a merge", async () => {
+    const letter = {
+      ...PLAN,
+      task_id: "t_1",
+      spoken: "dear Ann",
+      prompt_text: "What went wrong is withheld.",
+    };
+    for (const alerts of [
+      [letter],
+      [
+        { ...PLAN, id: "b", task_id: "t_1", spoken: "Withheld." },
+        { ...letter, severity: "urgent" },
+      ],
+    ]) {
+      const t = setup({ ok: true, alerts });
+      await t.alert.poll();
+      const card = t.cards()[0];
+      expect(
+        card.querySelector(".receptionist-failure-alert-text").textContent,
+      ).toBe("dear Ann");
+      const prompt = card.querySelector(
+        ".receptionist-failure-alert-prompt",
+      ).value;
+      expect(prompt).not.toContain("Ann");
+      expect(prompt).toContain("What went wrong is withheld.");
+    }
+  });
+});
+
 describe("ReceptionistFailureAlert — Execute agent", () => {
+  const clickWith = async (alert, dispatchResponse, extra = {}) => {
+    const t = setupExecute({ alerts: [alert], dispatchResponse, ...extra });
+    const card = await t.card();
+    const button = card.querySelector(".receptionist-failure-alert-execute");
+    const status = () =>
+      card.querySelector(".receptionist-failure-alert-dispatch-status")
+        .textContent;
+    button.click();
+    await settle(8);
+    return { ...t, button, status };
+  };
+  const ABOUT = { ...PLAN, request_id: "rq_1" };
+
+  test("a refusal that needs the owner says so and stays disabled", async () => {
+    const t = await clickWith(ABOUT, {
+      ok: false,
+      needs_owner: true,
+      detail: "2 repairs have failed.",
+    });
+    expect(t.status()).toBe("Needs its owner. 2 repairs have failed.");
+    expect(t.button.disabled).toBe(true);
+    expect(t.posts[0][1].request_id).toBe("rq_1");
+  });
+
+  test("the last failed repair ends in its owner's hands, not in a retry", async () => {
+    const t = await clickWith(ABOUT, undefined, {
+      statusResponses: [
+        {
+          ok: true,
+          terminal: true,
+          succeeded: false,
+          state: "failed",
+          detail: "boom",
+          needs_owner: "2 repairs have failed.",
+        },
+      ],
+    });
+    await t.tick();
+    expect(t.status()).toContain("Needs its owner. 2 repairs have failed.");
+    expect(t.button.disabled).toBe(true);
+  });
+
+  test("a server from before request_id is asked again without it, and any other error is not", async () => {
+    const old = new Error(
+      "HTTP 400 — 1 validation error for RemediationDispatchRequest\nrequest_id\n  Extra inputs are not permitted",
+    );
+    const t = await clickWith(ABOUT, (body) => {
+      if ("request_id" in body) throw old;
+      return { ok: true, task_id: "t_9", status: "queued" };
+    });
+    expect(t.posts.length).toBe(2);
+    expect(t.status()).toContain("t_9");
+    const other = await clickWith(ABOUT, new Error("HTTP 503"));
+    expect(other.posts.length).toBe(1);
+  });
   test("a short failing card shows exactly Got it and Execute agent, plus the close icon", async () => {
     const t = setupExecute();
     const card = await t.card();

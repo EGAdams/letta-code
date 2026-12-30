@@ -28,6 +28,7 @@ import gateway_alerts
 import factory_alerts
 import adw_task_alerts
 import remediation_dispatch
+from alert_text import alert_text, where_to_read
 from receptionist_sidecar import ReceptionistAlertAckRequest
 
 
@@ -44,7 +45,7 @@ class IAlertSource(Protocol):
 class IRepairHolds(Protocol):
     """Which alerts must not be handed to a coding agent, and why."""
 
-    def holds(self, texts: dict[str, str]) -> dict[str, str]: ...
+    def holds(self, texts: dict[str, str], request_ids: dict[str, str] | None = None) -> dict[str, str]: ...
 
 
 def sources() -> dict[str, IAlertSource]:
@@ -70,12 +71,22 @@ def collect(bridges: dict[str, IAlertSource] | None = None, repairs: IRepairHold
         state = bridge.alerts()
         for alert in state.get('alerts') or []:
             if isinstance(alert, dict) and alert.get('id'):
-                alerts.append({**alert, 'agent': agent, 'name': bridge.name})
+                alerts.append({**_guarded(alert), 'agent': agent, 'name': bridge.name})
         if not state.get('ok') and state.get('reachable', True):
             errors.append({'agent': agent, 'name': bridge.name, 'error': state.get('error', 'unknown error')})
     if repairs is not None:
         _mark_holds(alerts, errors, repairs)
     return {'ok': True, 'alerts': alerts, 'errors': errors}
+
+
+def _guarded(alert: dict) -> dict:
+    """A receptionist's own alert quotes the error of whoever she asked (``recipient``). The other sources
+    have already decided what their cards may say."""
+    if 'recipient' not in alert:
+        return alert
+    text, prompt_text = alert_text([alert['recipient']], alert.get('diagnostics') or alert.get('error'),
+                                   where_to_read(alert.get('task_id')))
+    return {**alert, 'diagnostics': text, 'error': text, 'prompt_text': prompt_text}
 
 
 def _mark_holds(alerts: list[dict], errors: list[dict], repairs: IRepairHolds) -> None:
@@ -84,7 +95,8 @@ def _mark_holds(alerts: list[dict], errors: list[dict], repairs: IRepairHolds) -
               str(a.get('diagnostics') or a.get('spoken') or ''), a)
              for a in alerts if a.get('kind') != 'task_completed' and a.get('outcome') != 'succeeded']
     keyed += [(f"{e['agent']}:unreadable", str(e['error']), e) for e in errors]
-    reasons = repairs.holds({key: text for key, text, _ in keyed})
+    reasons = repairs.holds({key: text for key, text, _ in keyed},
+                            {key: str(item['request_id']) for key, _, item in keyed if item.get('request_id')})
     for key, _, item in keyed:
         if key in reasons:
             item['needs_owner'] = reasons[key]

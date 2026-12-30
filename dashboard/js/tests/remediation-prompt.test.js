@@ -27,6 +27,22 @@ describe("redactSecrets", () => {
     ).toBe("[REDACTED]");
   });
 
+  test("masks a login inside a URL and a credential said in words", () => {
+    for (const text of [
+      "clone https://user:zzz999@host/repo",
+      "https://zzz999abcdefghijk@github.com/x",
+      "the password is zzz999",
+      "api key was zzz999",
+    ])
+      expect(redactSecrets(text)).not.toContain("zzz999");
+    for (const text of [
+      "the token is expired.",
+      "password is wrong",
+      "https://host:8765/path",
+    ])
+      expect(redactSecrets(text)).toBe(text);
+  });
+
   test("leaves ordinary error text untouched", () => {
     const text =
       "TypeError: cannot read properties of undefined (reading 'id')";

@@ -25,8 +25,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from alert_text import alert_text, where_to_read
 from monitoring.agent_progress import redact
-from monitoring.request_privacy import PRIVATE_AGENTS, WITHHELD
 from monitoring.supervisor_contracts import PublishedSupervisorState
 
 DEFAULT_STATE_PATH = Path(os.path.expanduser('~/.cache/agent_bridge/adw_supervisor_state.json'))
@@ -97,14 +97,14 @@ class AdwTaskAlertSource:
                     'title': f"ADW supervisor: task {task_id} {status} (URGENT)",
                     'speech': f"{subject} {'timed out' if 'timeout' in status or status == 'timed_out' else 'failed'}.",
                     'spoken': str(failure.get('message') or last_message or f'Task {task_id} ended {status}.'),
-                    'diagnostics': AdwTaskAlertSource._reason(failure, status)}
+                    **AdwTaskAlertSource._reason(task_id, failure, status)}
 
         observation_error = alert.get('observation_error')
         if observation_error:
             return {'id': f"adw-{task_id}-unreadable", 'kind': 'task_unreadable', 'task_id': task_id,
                     'severity': 'notice', 'title': f"ADW supervisor: task {task_id} telemetry is unreadable",
                     'speech': f'{subject} has unreadable status.',
-                    'spoken': str(observation_error)}
+                    'spoken': redact(observation_error, 400)}
 
         tier = str(alert.get('tier') or 'warn')
         if tier == 'ok':
@@ -121,12 +121,15 @@ class AdwTaskAlertSource:
                 'spoken': str(last_message or f'Task {task_id} {what}.'), 'actionable': tier != 'warn'}
 
     @staticmethod
-    def _reason(failure: dict[str, Any], status: str) -> str:
+    def _reason(task_id: str, failure: dict[str, Any], status: str) -> dict[str, str]:
         """Why the task failed. ``message`` is the same advice for every failure, so a repair prompt built
         from it named no error at all."""
-        agent = str(failure.get('agent') or 'unknown agent')
-        error = WITHHELD if agent in PRIVATE_AGENTS else redact(failure.get('error')) or 'no reason was recorded'
-        return f"{agent} {failure.get('operation') or 'task'} ended {status}: {error}"
+        where = where_to_read(task_id)
+        error, prompt_error = alert_text([failure.get('agent')], failure.get('error') or 'no reason was recorded', where)
+        what = f"{failure.get('agent') or 'unknown agent'} {failure.get('operation') or 'task'} ended {status}: "
+        ending = '' if where in error else f' {where}'     # the supervisor keeps only the start of an error
+        card = {'diagnostics': what + error + ending}
+        return card if prompt_error == error else {**card, 'prompt_text': what + prompt_error}
 
     def _cards(self) -> list[dict[str, Any]]:
         state = self._state()

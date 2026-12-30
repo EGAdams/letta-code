@@ -43,7 +43,11 @@ CREDENTIAL = re.compile(
     r'|\b(sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{10,}'
     r'|--?(?:password|passwd|token|secret|api[_-]?key)[ =]\S+'
     r'|(?:token|passwd|password|passphrase|secret|api[_-]?key)\s+(?=[^\s]*\d)[^\s]{6,}'
-    r'|-----BEGIN [A-Z ]*PRIVATE KEY')
+    r'|-----BEGIN [A-Z ]*PRIVATE KEY'
+    r'|://[^\s/:@]*:[^\s@]+@|://[^\s/:@]{16,}@'                       # a login inside a URL
+    r'|\b(?:token|passwd|password|pwd|passcode|passphrase|secret|api[ _-]?key)\s+(?:is|was)\s+'
+    r'(?!(?:not|no|now|too|expired|invalid|missing|wrong|incorrect|required|empty|unset|rejected|refused|revoked'
+    r'|unavailable|unknown|stale|needed|valid)(?:[\s.,;:)]|$))\S')      # said in words, unless it only says its state
 WITHHELD = '[line withheld: it may contain a credential]'
 MASKS = [
     (re.compile(r'\b[0-9a-fA-F]{32,}\b'), '[redacted]'),

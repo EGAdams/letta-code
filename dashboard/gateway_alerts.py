@@ -22,6 +22,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from alert_text import alert_text, where_to_read
 from monitoring import request_privacy
 
 DEFAULT_URL = 'https://bridge.americansjewelry.com/api/agent-bridge/v1'
@@ -44,6 +45,10 @@ KIND_TITLES = {
     'status_loop': 'status checks are repeating with no action taken',
     'request_watch_error': 'request supervision hit an error',
 }
+
+
+#: Alerts that quote nobody's work, so there is no agent to name.
+BRIDGE_KINDS = request_privacy.SYSTEM_KINDS | {'status_loop'}
 
 
 #: What a failure is called out loud. The error itself is free text that may hold a credential or somebody's
@@ -88,6 +93,23 @@ def _failure_speech(alert: dict, details: dict) -> str:
     said = '' if refused and reason == 'see the dashboard' else f'Reason {reason}. '
     return (f"Bridge, {operation or 'a task'} {'refused' if refused else 'failed'}. Agent {agent or 'unknown'}, host {host}. "
             f'{said}Task ID ending {suffix}.')
+
+
+def _shown(alert: dict, details: dict) -> tuple[str, str]:
+    """(card text, prompt text) for one alert. The gateway's advice is its own wording; the problem quotes the work."""
+    problem, action = str(alert.get('problem') or ''), str(alert.get('recommended_action') or '')
+    waiting = re.findall(r'\(waiting on ([^)]+)\)', problem)
+    agents = [details.get('agent'), details.get('responsible'), *waiting]
+    if alert['kind'] in BRIDGE_KINDS:
+        agents = ['the Bridge']
+    where = where_to_read(alert.get('task_id'), details.get('request_id'))
+    problem, prompt = alert_text(agents, problem, where)
+    # A stalled request's advice repeats its blocker, so it is checked too.
+    advice, prompt_advice = alert_text(agents, action, where) if action else ('', '')
+    if prompt != problem or any(request_privacy.is_private_agent(agent) for agent in agents):
+        prompt_advice = ''
+        advice = '' if prompt == problem else advice
+    return f'{problem} {advice}'.strip(), f'{prompt} {prompt_advice}'.strip()
 
 
 def _rows(value: Any) -> list[dict]:
@@ -177,14 +199,16 @@ class GatewayAlertSource:
         subject = details.get('request_id') or alert.get('task_id') or ''
         short_id = re.fullmatch(r'(rq|t)_([0-9a-f]{6,24})', str(subject))
         speech = f'Bridge alert: {what}.'
-        diagnostic = f"{alert.get('problem', '')} {alert.get('recommended_action', '')}".strip()
+        diagnostic, prompt_text = _shown(alert, details)
         if alert.get('kind') in ('task_failed', 'task_rejected', 'task_crashed', 'device_task_failed'):
             speech = _failure_speech(alert, details)
-            ids = [f'{key}={str(details[key])[:80]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id') if details.get(key)]
+            ids = [f'{key}={str(details[key])[:80]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id')
+                   if re.fullmatch(r'[\w.:-]+', str(details.get(key) or ''))]
             if alert.get('task_id') and str(alert['task_id']) not in diagnostic:
                 ids.insert(0, f"task_id={str(alert['task_id'])[:80]}")
             if ids:
                 diagnostic += ' ' + ' '.join(ids)
+                prompt_text += ' ' + ' '.join(ids)
         elif alert.get('kind') == 'worker_silent':
             quoted = re.match(r"Worker '([^']*)'", str(details.get('worker')))
             worker = _label(quoted[1]) if quoted else ''
@@ -202,6 +226,7 @@ class GatewayAlertSource:
                 'title': f'Star Trek Bridge: {what}' + ('' if severity == 'notice' else f' ({severity.upper()})'),
                 'speech': speech,
                 'spoken': diagnostic,
+                **({'prompt_text': prompt_text} if prompt_text != diagnostic else {}),
                 **({'request_id': details['request_id']} if details.get('request_id') else {})}
 
     def acknowledge_alerts(self, ids: list[str] | None, timeout: float = 8,
