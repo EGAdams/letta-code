@@ -28,6 +28,7 @@ MACHINES = {
 }
 #: r46-terminal is served by Rosemary46's worker but is not listed in machines.json.
 EXTRA_MACHINE_AGENTS = {'r46-terminal': 'rosemary46'}
+UNKNOWN_MACHINE = 'unknown computer'
 #: Registry entries that are clients or plumbing, not agents that run assignments.
 NOT_AGENTS = {'request-supervisor', 'claude-code', 'toyota-bridge', 'sydney-bridge', 'chatgpt-bridge',
               'dad-chatgpt-bridge', 'post-office'}
@@ -104,11 +105,11 @@ class Inputs:
     availability: dict = field(default_factory=dict)   # name -> agent_availability.Availability
 
 
-def machine_of(name: str, machines: dict) -> str:
+def machine_of(name: str, machines: dict, otherwise: str = 'sqmc') -> str:
     for key, spec in machines.items():
         if name == spec.get('agent') or name in (spec.get('post_office_agents') or []) or name == spec.get('notes_agent'):
             return key
-    return EXTRA_MACHINE_AGENTS.get(name, 'sqmc')
+    return EXTRA_MACHINE_AGENTS.get(name, otherwise)
 
 
 def heartbeat_of(machine: str, workers: list) -> float | None:
@@ -118,8 +119,17 @@ def heartbeat_of(machine: str, workers: list) -> float | None:
     return max((s for s in seen if s), default=None)
 
 
+def listed_names(agents: list | None, local_agents: list) -> set[str]:
+    """The names a registry vouches for. Nothing is known about any other, so its work is shown as private."""
+    return {a['name'] for a in agents or []} | {a['name'] for a in local_agents if a.get('name') and a['name'] not in NOT_AGENTS}
+
+
+def is_private(name: str, listed: set[str]) -> bool:
+    return name in PRIVATE_AGENTS or name not in listed
+
+
 def inventory(inputs: Inputs) -> list[dict]:
-    """The gateway's registry plus this machine's post office, one row per name."""
+    """The gateway's registry plus this machine's post office, one row per name; then any other name with queued work."""
     rows: dict[str, dict] = {}
     for agent in inputs.agents.get('value') or []:
         rows[agent['name']] = {
@@ -138,9 +148,11 @@ def inventory(inputs: Inputs) -> list[dict]:
         model = (agent.get('settings') or {}).get('model')
         runtime = agent.get('runtime')
         row['model'] = ' · '.join(x for x in (runtime, model) if x and x != 'none') + (' (configured)' if model else '')
+    unlisted = ('Not in either agent registry.' if inputs.agents.get('value') is not None else
+                'The agent registry could not be read, so nothing is known about this agent.')
     for task in (inputs.queue.get('value') or {}).get('tasks') or []:     # work for a name neither registry knows yet
         rows.setdefault(task['agent'], {
-            'name': task['agent'], 'display_name': task['agent'], 'role': 'Not in either agent registry.',
+            'name': task['agent'], 'display_name': task['agent'], 'role': unlisted,
             'operations': [], 'workspaces': [], 'write_workspaces': [], 'on_bridge': False, 'model': ''})
     return list(rows.values())
 
@@ -191,7 +203,7 @@ def failed_at(failure: dict) -> float | None:
     return epoch(failure.get('failed_at')) or epoch(failure.get('created_at'))
 
 
-def _history(name: str, rows: list, failures: list, live: set) -> list[dict]:
+def _history(name: str, rows: list, failures: list, live: set, private: bool) -> list[dict]:
     history: dict[str, dict] = {}
     for row in rows:
         task_id, status = row.get('id'), row.get('status')
@@ -210,7 +222,7 @@ def _history(name: str, rows: list, failures: list, live: set) -> list[dict]:
     for item in ordered:
         item['error_class'] = classify_error(item['error']) if item['state'] == 'failed' else ''
         item['error'] = redact(item['error']) if item['error'] else ''
-        if name in PRIVATE_AGENTS and item['error']:
+        if private and item['error']:
             item['error'] = 'details hidden (private work)'
     return ordered
 
@@ -259,25 +271,28 @@ def build_board(inputs: Inputs, now: float) -> dict:
     supervised = inputs.supervisor.get('tasks') or {} if not inputs.supervisor.get('stale') else {}
     by_agent = _ledger_by_agent(inputs.ledger)
 
+    listed = listed_names(inputs.agents.get('value'), inputs.local_agents)
     cards = []
     for agent in inventory(inputs):
         name = agent['name']
-        private = name in PRIVATE_AGENTS
+        private = is_private(name, listed)
         rows = by_agent.get(name, [])
         indexed = {r.get('id'): r for r in rows}
         tasks = [_task_card(t, indexed.get(t['task_id']), links.get(t['task_id']),
                             str((supervised.get(t['task_id']) or {}).get('tier') or ''), private, now)
                  for t in sorted(live_tasks, key=lambda t: t.get('created_at', 0)) if t['agent'] == name]
-        machine = machine_of(name, inputs.machines)
-        heartbeat = heartbeat_of(machine, workers)
-        status, color, why = _status(agent, tasks, queue_known, heartbeat, workers_known, now,
+        # Nobody says where an unlisted agent runs, so no computer's check-in may vouch for it, or against it.
+        machine = machine_of(name, inputs.machines, 'sqmc' if name in listed else UNKNOWN_MACHINE)
+        placed = machine != UNKNOWN_MACHINE
+        heartbeat = heartbeat_of(machine, workers) if placed else None
+        status, color, why = _status(agent, tasks, queue_known, heartbeat, workers_known and placed, now,
                                      inputs.availability.get(name))
         blockers = [_request_brief(r) for r in requests if r.get('phase') == 'blocked'
                     and name in (r.get('blocked_owner'), r.get('responsible'))]
-        history = _history(name, rows, failures, live_ids)
+        history = _history(name, rows, failures, live_ids, private)
         cards.append({
             **agent, 'role': redact(agent['role'], 260), 'machine': machine,
-            'machine_label': MACHINES.get(machine, (machine,))[0], 'private': private,
+            'machine_label': MACHINES.get(machine, (machine,))[0], 'private': private, 'listed': name in listed,
             'status': status, 'color': color, 'why': why, 'heartbeat_at': heartbeat,
             'running': [t for t in tasks if t['state'] == 'running'],
             'queued': [t for t in tasks if t['state'] != 'running'],
@@ -294,7 +309,7 @@ def build_board(inputs: Inputs, now: float) -> dict:
         return sum(1 for c in cards if c['status'] in statuses) if known and queue_known else None
 
     summary = {
-        'registered': len(cards) if known else None,
+        'registered': sum(1 for c in cards if c.get('listed')) if known else None,
         'available': count('idle', 'ready'), 'running': count('running'), 'idle': count('idle'),
         'queued_tasks': sum(1 for t in live_tasks if t['state'] != 'running') if queue_known else None,
         'blocked_requests': len(blocked) if requests_known else None,
@@ -323,9 +338,9 @@ def build_board(inputs: Inputs, now: float) -> dict:
             'other_blocked': waiting_people if requests_known else None}
 
 
-def console(inputs_ledger: list | None, failures: list, agent: str, after: float = 0.0) -> dict:
-    """This agent's recorded events newer than `after`, oldest first, bounded."""
-    private = agent in PRIVATE_AGENTS
+def console(inputs_ledger: list | None, failures: list, agent: str, after: float = 0.0, *, listed: set[str]) -> dict:
+    """This agent's recorded events newer than `after`, oldest first, bounded. `listed` is listed_names()."""
+    private = is_private(agent, listed)
     since = after - CONSOLE_OVERLAP_SECONDS if after else 0.0
     lines = []
     for row in inputs_ledger or []:

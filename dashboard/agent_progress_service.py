@@ -94,7 +94,8 @@ class AgentProgressService:
             since = float(after or 0)
         except ValueError:
             since = 0.0
-        return board_builder.console(self._rows(), self._gateway.read('failures').get('value') or [], agent, since)
+        listed = board_builder.listed_names(self._gateway.read('agents').get('value'), self._local_agents())
+        return board_builder.console(self._rows(), self._gateway.read('failures').get('value') or [], agent, since, listed=listed)
 
     def _load(self) -> list:
         value = sources.read_json(self._state_path)

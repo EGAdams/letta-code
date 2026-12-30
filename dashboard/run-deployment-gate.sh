@@ -7,21 +7,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 
-# The latency observer is compiled: build it with the locked TypeScript and refuse a committed copy that differs.
-TSC="${DASHBOARD_TSC:-$HERE/../node_modules/typescript/bin/tsc}"
-LOCKED="$(sed -n 's/.*"typescript": \["typescript@\([^"]*\)".*/\1/p' ../bun.lock)"
-[ -f "$TSC" ] || { echo "No TypeScript at $TSC; run: bun install --frozen-lockfile" >&2; exit 1; }
-[ "$(node "$TSC" --version)" = "Version $LOCKED" ] || { echo "TypeScript is not the locked $LOCKED" >&2; exit 1; }
-BUILT="$(mktemp -d)"
-trap 'rm -rf "$BUILT"' EXIT
-OBSERVER=js/abstract/conversation_latency_observer
-node "$TSC" -p "$OBSERVER" --outDir "$BUILT"
-# The commit hook reformats dist, so compare what the code is, not how it is laid out.
-bun build "$BUILT/index.js" --minify > "$BUILT/fresh.min"
-bun build "$OBSERVER/dist/index.js" --minify > "$BUILT/committed.min" || {
-  echo "$OBSERVER/dist is missing or broken; run: node $TSC -p $OBSERVER" >&2; exit 1; }
-cmp "$BUILT/fresh.min" "$BUILT/committed.min" || {
-  echo "$OBSERVER/dist is out of date; run: node $TSC -p $OBSERVER" >&2; exit 1; }
+# The latency observer is compiled: the copy in Git must say what a fresh build with the locked TypeScript says.
+bash scripts/check_observer_build.sh
 
 # Every module a page loads must be in Git and not empty, or the release works on this machine only.
 python3 scripts/check_module_graph.py
