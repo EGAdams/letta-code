@@ -290,6 +290,11 @@ class MySqlCategoryTaxonomy(ICategoryTaxonomy):
     with `FallbackCategoryTaxonomy` for resilience — see the composition root in
     server.py. Presentation columns are read only when present, so this can ship
     ahead of migration 001.
+
+    With an ``org_id``, every category is still loaded, so a row filed under an
+    old, unowned one keeps its label, its parents' and its report target's. Only
+    that organization's own are selectable. Until the table says who owns what,
+    labels work and asking for the selectable ones raises.
     """
 
     _PRESENTATION_COLUMNS = (
@@ -303,9 +308,12 @@ class MySqlCategoryTaxonomy(ICategoryTaxonomy):
         self,
         connection_factory: Callable[[], object],
         ttl_seconds: float = 60.0,
+        org_id: int | None = None,
     ):
         self._connection_factory = connection_factory
         self._ttl_seconds = ttl_seconds
+        self._org_id = org_id
+        self._ownership_known = False
         self._lock = threading.Lock()
         self._snapshot: _IndexedTaxonomy | None = None
         self._loaded_at = 0.0
@@ -325,6 +333,9 @@ class MySqlCategoryTaxonomy(ICategoryTaxonomy):
             with connection.cursor() as cursor:
                 present = self._available_columns(cursor)
                 extra = [c for c in self._PRESENTATION_COLUMNS if c in present]
+                ownership_known = self._org_id is not None and "org_id" in present
+                if ownership_known:
+                    extra.append("org_id")
                 columns = ["id", "parent_id", "name", "is_active", *extra]
                 cursor.execute(
                     f"SELECT {', '.join(columns)} FROM categories"  # noqa: S608
@@ -344,7 +355,10 @@ class MySqlCategoryTaxonomy(ICategoryTaxonomy):
             node = replace(
                 node,
                 is_report_category=bool(row.get("is_report_category", 0)),
-                is_selectable=bool(row.get("is_selectable", 0)),
+                is_selectable=bool(row.get("is_selectable", 0)) and (
+                    self._org_id is None
+                    or (ownership_known and row.get("org_id") == self._org_id)
+                ),
                 display_order=int(row.get("display_order") or 0),
                 report_label=row.get("report_label") or None,
                 report_bg=row.get("report_bg") or None,
@@ -363,6 +377,7 @@ class MySqlCategoryTaxonomy(ICategoryTaxonomy):
             )
             nodes.append(node)
 
+        self._ownership_known = ownership_known
         return _IndexedTaxonomy(nodes)
 
     def _current(self) -> ICategoryTaxonomy:
@@ -403,7 +418,12 @@ class MySqlCategoryTaxonomy(ICategoryTaxonomy):
         return self._current().report_category_for(category_id)
 
     def selectable_report_categories(self) -> Sequence[CategoryNode]:
-        return self._current().selectable_report_categories()
+        current = self._current()
+        if self._org_id is not None and not self._ownership_known:
+            raise RuntimeError(
+                "organization-scoped categories are unavailable; run the category migration"
+            )
+        return current.selectable_report_categories()
 
     def leaves_under(self, category_id: int) -> Sequence[CategoryNode]:
         return self._current().leaves_under(category_id)

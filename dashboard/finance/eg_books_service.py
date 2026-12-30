@@ -57,7 +57,7 @@ def build_taxonomy():
     """EG's own categories table, read the way ROL's dialog reads ROL's."""
     from category_taxonomy import MySqlCategoryTaxonomy
     connect, _ = _connector(autocommit=True)
-    return MySqlCategoryTaxonomy(connect, ttl_seconds=0)
+    return MySqlCategoryTaxonomy(connect, ttl_seconds=0, org_id=eg_books.EG_ORG_ID)
 
 
 class RolFormatVendorBook:

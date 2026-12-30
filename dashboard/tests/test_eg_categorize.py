@@ -293,3 +293,135 @@ def test_egs_vendor_file_comes_from_org_books(tmp_path):
     assert eg_books.vendor_yaml_for_org(path, 3) == "tools/categorizer/vendor_category_eg_taxes.yaml"
     with pytest.raises(LookupError):
         eg_books.vendor_yaml_for_org(path, 1)
+
+
+def test_eg_category_migration_is_idempotent_and_does_not_reassign_history():
+    from pathlib import Path
+    sql = Path(eg_categorize.__file__).parents[1] / "migrations" / "20261228_eg_org_categories.sql"
+    # The statements only: the comments name the syntax the file must avoid.
+    migration = "\n".join(line for line in sql.read_text(encoding="utf-8").splitlines()
+                          if not line.lstrip().startswith("--"))
+    assert "USE eg_adams_finance" in migration
+    assert "eg_adams_finance.categories" in migration
+    assert "WHERE existing.org_id = 3 AND existing.name = seed.name" in migration
+    assert "UPDATE categories" not in migration
+    assert "'EXPENSE'" in migration and "'INCOME'" in migration
+    assert "'TRANSFER'" not in migration
+    assert "ADD COLUMN IF NOT EXISTS" not in migration
+    assert "CREATE INDEX IF NOT EXISTS" not in migration
+    assert "org_id INT NULL" in migration
+
+
+MIGRATION = "20261228_eg_org_categories.sql"
+SEEDED = ["Groceries", "Restaurants/Food", "Gas/Fuel", "Auto/Transportation", "Housing/Utilities",
+          "Internet Service", "T-Mobile/Mobile Phone Service", "Business Subscriptions/Software", "Web Hosting",
+          "Business Supplies/Equipment", "Personal", "Income"]
+
+
+@pytest.fixture
+def seeded():
+    """EG's table after the migration's own INSERT, run in SQLite (its ALTER and CREATE INDEX are MySQL's).
+
+    It already holds an unowned "Personal", listed first, and a child whose label is its parent's."""
+    import sqlite3
+    from pathlib import Path
+
+    from category_taxonomy import MySqlCategoryTaxonomy
+    text = (Path(eg_categorize.__file__).parents[1] / "migrations" / MIGRATION).read_text(encoding="utf-8")
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("--"))
+    insert = next(part for part in code.split(";") if part.lstrip().startswith("INSERT"))
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.execute("ATTACH ':memory:' AS eg_adams_finance")
+    db.execute("CREATE TABLE eg_adams_finance.categories (id INTEGER PRIMARY KEY, parent_id, name, kind, is_active,"
+               " org_id, is_report_category, is_selectable, display_order, report_label, report_bg, report_fg,"
+               " css_class, report_category_id)")
+    db.executemany("INSERT INTO eg_adams_finance.categories (id, parent_id, name, kind, is_active,"
+                   " is_report_category, is_selectable, display_order) VALUES (?, ?, ?, 'EXPENSE', 1, ?, ?, 0)",
+                   [(3, None, "Personal", 1, 1), (190, None, "Gifts", 1, 1), (218, 190, "Right to Life", 0, 0)])
+    db.execute(insert)
+
+    class Cursor:
+        def execute(self, sql, params=()):
+            if "INFORMATION_SCHEMA" in sql:
+                sql = "SELECT name AS COLUMN_NAME FROM pragma_table_info('categories', 'eg_adams_finance')"
+            self.rows = [dict(row) for row in db.execute(sql, params)]
+
+        def fetchall(self):
+            return self.rows
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    class Connection(Cursor):
+        def cursor(self):
+            return Cursor()
+
+    yield SimpleNamespace(db=db, insert=insert, taxonomy=MySqlCategoryTaxonomy(Connection, ttl_seconds=0, org_id=3))
+    db.close()
+
+
+def test_the_dialog_offers_the_twelve_seeded_categories_and_a_second_run_adds_none(seeded):
+    before = [tuple(r) for r in seeded.db.execute("SELECT * FROM categories ORDER BY id")]
+    seeded.db.execute(seeded.insert)
+    assert [tuple(r) for r in seeded.db.execute("SELECT * FROM categories ORDER BY id")] == before
+    assert [c.name for c in eg_categorize.palette(seeded.taxonomy)] == [*SEEDED, "Uncategorized"]
+    old = seeded.db.execute("SELECT id, org_id FROM categories WHERE id IN (3, 190, 218)").fetchall()
+    assert [r["org_id"] for r in old] == [None, None, None]
+
+
+def test_a_pick_is_always_written_as_egs_own_and_an_old_category_is_refused(seeded):
+    own = seeded.db.execute("SELECT id FROM categories WHERE org_id = 3 AND name = 'Personal'").fetchone()["id"]
+    conn = FakeConnection([[TXN], []])
+    result = EgCategorizer(lambda: conn, "eg_adams_finance", seeded.taxonomy, FakeVendorBook()).set_category(
+        request("Personal"))
+    assert result.category_id == own != 3 and writes(conn)[0][1] == (own, 1239, 3)
+    refusing = EgCategorizer(lambda: pytest.fail("connected"), "eg_adams_finance", seeded.taxonomy, FakeVendorBook())
+    with pytest.raises(ValueError, match="not one of EG's categories"):
+        refusing.set_category(request("Gifts"))
+    assert eg_categorize.style_of(seeded.taxonomy, 218).name == "Gifts", "an old row keeps its label"
+
+
+def test_the_migration_gives_up_on_a_lock_and_says_how_to_undo_it():
+    from pathlib import Path
+    text = (Path(eg_categorize.__file__).parents[1] / "migrations" / MIGRATION).read_text(encoding="utf-8")
+    assert text.index("\nSET SESSION lock_wait_timeout = 10;") < text.index("\nPREPARE")
+    undo = text[text.index("-- UNDO"):]
+    assert undo.index("Refile") < undo.index("Delete the seeds") < undo.index("DROP INDEX") < undo.index("DROP COLUMN")
+
+
+def test_before_the_migration_the_month_page_works_and_the_dialog_says_what_is_missing(monkeypatch):
+    from finance import eg_books, eg_books_service
+    old = {"id": 3, "parent_id": None, "name": "Personal", "is_active": 1, "is_report_category": 1, "is_selectable": 1}
+
+    class Connection:
+        def cursor(self):
+            return self
+
+        def execute(self, sql):
+            self.rows = [{"COLUMN_NAME": name} for name in old] if "INFORMATION_SCHEMA" in sql else [old]
+
+        def fetchall(self):
+            return self.rows
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    row = eg_books.TransactionRow(id=1, date="2025-01-02", description="X", type="DEBIT", category="",
+                                  account="", amount="-1.00", category_id=3)
+    detail = eg_books.MonthDetail(key="2025-01", label="January 2025", org_id=3, database="eg_adams_finance",
+                                  expenses=[], transactions=[row], expense_total="0.00", debit_total="-1.00",
+                                  credit_total="0.00")
+    monkeypatch.setattr(eg_books_service, "_connector", lambda autocommit: (Connection, "eg_adams_finance"))
+    monkeypatch.setattr(eg_books_service, "build_reader", lambda: SimpleNamespace(month=lambda _key: detail))
+    monkeypatch.setattr(eg_books_service, "build_vendor_book", FakeVendorBook)
+
+    assert eg_books_service.month("2025-01")["transactions"][0]["category"] == "Personal"
+    with pytest.raises(RuntimeError, match="run the category migration"):
+        eg_books_service.categories()

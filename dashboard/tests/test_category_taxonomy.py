@@ -364,6 +364,53 @@ def test_mysql_adapter_reads_migrated_columns():
     assert taxonomy.style_for(218).background == GREEN
 
 
+def _row(id, name, org_id=None, **changes):
+    return {**dict.fromkeys(_MIGRATED_COLUMNS), "id": id, "name": name, "is_active": 1,
+            "is_report_category": 1, "is_selectable": 1, "display_order": 0, "report_label": name,
+            "org_id": org_id, **changes}
+
+
+#: An old, unowned tree beside EG's own categories: the same name, a parent label and a report target.
+_EG_AND_OLD = [
+    _row(3, "Personal"),
+    _row(190, "Gifts"), _row(218, "Right to Life", parent_id=190, is_report_category=0, is_selectable=0),
+    _row(1, "Church", is_report_category=0), _row(160, "Taxes & Fees"),
+    _row(358, "City Treasury", parent_id=1, report_category_id=160, is_report_category=0),
+    _row(7, "Another org's", org_id=1),
+    _row(501, "Groceries", org_id=3, display_order=10), _row(511, "Personal", org_id=3, display_order=110),
+]
+
+
+def _eg_taxonomy(columns=(*_MIGRATED_COLUMNS, "org_id"), rows=_EG_AND_OLD):
+    return MySqlCategoryTaxonomy(_factory(list(columns), rows), org_id=3)
+
+
+def test_only_an_organizations_own_categories_are_selectable():
+    assert [n.id for n in _eg_taxonomy().selectable_report_categories()] == [501, 511]
+
+
+def test_an_old_category_keeps_its_own_its_parents_and_its_report_targets_label():
+    taxonomy = _eg_taxonomy()
+    assert taxonomy.label_for(3) == "Personal"
+    assert taxonomy.label_for(218) == "Gifts"
+    assert taxonomy.label_for(358) == "Taxes & Fees"
+
+
+def test_without_the_org_column_labels_show_and_nothing_can_be_picked():
+    rows = [{k: v for k, v in row.items() if k != "org_id"} for row in _EG_AND_OLD]
+    taxonomy = _eg_taxonomy(_MIGRATED_COLUMNS, rows)
+    assert taxonomy.label_for(218) == "Gifts"
+    with pytest.raises(RuntimeError, match="run the category migration"):
+        taxonomy.selectable_report_categories()
+
+
+def test_without_an_organization_the_query_and_the_choices_are_as_before():
+    cursor = _FakeCursor([*_MIGRATED_COLUMNS, "org_id"], _EG_AND_OLD)
+    taxonomy = MySqlCategoryTaxonomy(lambda: _FakeConnection(cursor))
+    assert 3 in [n.id for n in taxonomy.selectable_report_categories()]
+    assert "org_id" not in cursor.executed[-1]
+
+
 def test_mysql_adapter_raises_when_db_is_down():
     """The adapter is a pure adapter; resilience is the decorator's job."""
     def exploding():
