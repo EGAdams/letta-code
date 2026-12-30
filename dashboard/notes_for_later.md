@@ -29,8 +29,8 @@ Updated: 2026-07-23
    - `/home/adamsl/rol_finances/tools/receipt_scanning_tools/test_statement_archive.py`
    - `/home/adamsl/letta-code/dashboard/trainer/mazda_trainer_instructions.md`
    - the new Trainer reports under
-     `/home/adamsl/letta-code/dashboard/trainer/reports/`
+     `~/.local/share/letta-dashboard/trainer_reports/`
 
 ## Final verification report
 
-`/home/adamsl/letta-code/dashboard/trainer/reports/20260723-155636_Window_Scanner_Date_Range_Cleanup_d1784822196595411.md`
+`~/.local/share/letta-dashboard/trainer_reports/20260723-155636_Window_Scanner_Date_Range_Cleanup_d1784822196595411.md`

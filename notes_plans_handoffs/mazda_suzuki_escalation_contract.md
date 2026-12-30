@@ -64,7 +64,7 @@ bug hunt.
 **The Trainer detects and fills the fields; it does NOT invoke Suzuki itself** — its Bash
 allowlist deliberately never touches `rol_finances` or executes anything (see the ops
 skill). It writes a `## Escalation` block in its report
-(`dashboard/trainer/reports/<ts>_<scanner>.md`) with `repo_path`, `bug_description`,
+(`~/.local/share/letta-dashboard/trainer_reports/<ts>_<scanner>.md`) with `repo_path`, `bug_description`,
 `metadata`. A human (today) or an automated dispatcher (future — grep new reports for
 `## Escalation`) turns that block into a `BugHuntRequest` and invokes the workflow via
 `executor_run` or directly. Field mapping:

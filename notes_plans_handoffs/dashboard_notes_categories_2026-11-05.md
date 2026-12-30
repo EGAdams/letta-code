@@ -136,7 +136,7 @@ expense tracking/reconciliation, plus Toyota/Mazda-related finance automation.
 - Mazda-named agents (`Mazda`, `Mazda Router`, `Mazda Parser`, `Mazda Vendor Identity`,
   `Mazda Receipt Linker`, `Mazda Categorization` — `dashboard/voice/config.py`) are the
   categorization/routing workers for this pipeline.
-- `dashboard/trainer/reports/` holds dated Freezer/Window Scanner reports (e.g.
+- `~/.local/share/letta-dashboard/trainer_reports/` holds dated Freezer/Window Scanner reports (e.g.
   `20260826-003049_Freezer_Scanner_*.md`) — last-known evidence the scanner pipeline has run;
   not verified as current/complete.
 
@@ -146,7 +146,7 @@ expense tracking/reconciliation, plus Toyota/Mazda-related finance automation.
 - Any open Mazda escalations to Trainer — verify via the live dashboard, not assumed here.
 
 ### KEY FILES/WORKSPACES
-- `dashboard/docs/finance-intake.md`, `dashboard/trainer/reports/`, Mazda agent family in
+- `dashboard/docs/finance-intake.md`, `~/.local/share/letta-dashboard/trainer_reports/`, Mazda agent family in
   `dashboard/voice/config.py`.
 
 ### LAST REVIEWED
@@ -339,7 +339,7 @@ explicit user approval** — this applies to this note's handling too; nothing h
 a send.
 
 ### KNOWN PROJECTS/EXAMPLES
-- `dashboard/trainer/reports/` contains dated Window Scanner and Freezer Scanner reports
+- `~/.local/share/letta-dashboard/trainer_reports/` contains dated Window Scanner and Freezer Scanner reports
   (e.g. `20260730-174313_Window_Scanner_*.md`, `20260826-003049_Freezer_Scanner_*.md`) —
   last-known evidence the pipeline has run; not verified as to current accuracy.
 - `dashboard/notes_docx_export.py` and `dashboard/notes_email_draft.py` exist in this repo
@@ -356,7 +356,7 @@ a send.
 
 ### KEY FILES/WORKSPACES
 - `dashboard/notes_docx_export.py`, `dashboard/notes_email_draft.py`,
-  `dashboard/trainer/reports/`, `dashboard/tests/test_document_annotation.py`.
+  `~/.local/share/letta-dashboard/trainer_reports/`, `dashboard/tests/test_document_annotation.py`.
 
 ### LAST REVIEWED
 2026-11-05 — status above is last-known/unverified unless citing a specific file.

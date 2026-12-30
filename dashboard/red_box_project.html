@@ -276,20 +276,7 @@ $ curl -sS -X POST http://localhost:8765/api/open-supporting-document \
     <div class="callout callout--critical">
       <p>Actually opening the two annotated images the fix produces — something no automated check in the pipeline does — shows the red box consistently landing on the check's <strong>payer/bank-header block</strong> at the top of the image, not on the "Pay to the Order of&nbsp;… $&nbsp;…" line the prompt explicitly asked for.</p>
     </div>
-    <div class="two-up">
-      <div class="evidence">
-        <div class="evidence-figure">
-          <img src="/red_box_project_assets/expense_2004_annotated.jpg" alt="Expense 2004 annotated receipt, box on the wrong region">
-          <div class="figcap"><strong>Expense #2004</strong> — River of Life Ministries check, $125.00 to John Roark, 2025-09-08. The box encloses the account-holder header ("RIVER OF LIFE MINISTRIES INC. / PASTORS R &amp; R BARNES / …") — it contains <em>no</em> amount, <em>no</em> payee name, and <em>no</em> date.</div>
-        </div>
-      </div>
-      <div class="evidence">
-        <div class="evidence-figure">
-          <img src="/red_box_project_assets/expense_2006_annotated.jpg" alt="Expense 2006 annotated receipt, box on the wrong region">
-          <div class="figcap"><strong>Expense #2006</strong> — Fifth Third check, $30.00 to Gabrielle McKay, 2025-05-02. The box encloses the bank security-notice bar and account/routing header (it does capture the correct $30.00 and 05/02/2025, coincidentally, but not the payee "GABRIELLE MCKAY" a few lines below).</div>
-        </div>
-      </div>
-    </div>
+    <p><em>The two pictures were removed because this repository is public.</em> In the first, the box encloses the account-holder header and contains no amount, payee name or date. In the second, it encloses the bank security-notice bar and the account header: it catches the amount and date by coincidence, but not the payee.</p>
 
     <h3>3.3 — Why nothing caught this: every test mocks the vision call</h3>
     <p class="lede">Traced the acceptance-test step implementation and every relevant unit test. The pattern is the same everywhere: a fake stand-in returns a hand-written JSON string, so the test proves the <em>plumbing</em> around the call (does the annotator call the fallback the right number of times, does it respect the confidence floor, does it set the right flag) — never that a real model, given a real image, returns a geometrically correct answer.</p>
@@ -335,12 +322,7 @@ STDOUT: {"confidence":0.94,"regions":[{"left":89,"top":86,"right":1138,"bottom":
     <div class="callout callout--warning">
       <p><strong>This one is not part of the SwarmForge fix at all</strong> — for this document, <code>_best_line</code>'s existing OCR path found a match (a real, non-<code>None</code> region), so the new fallback matcher was never even invoked. It is a pre-existing defect in code SwarmForge didn't touch, that happened to surface today.</p>
     </div>
-    <div class="evidence">
-      <div class="evidence-figure">
-        <img src="/red_box_project_assets/expense_1989_wrong_box.jpg" alt="Expense 1989 annotated document, box on the letterhead instead of the transaction table">
-        <div class="figcap"><strong>Expense #1989</strong> — Children's Vision Int. annual giving-summary letter, $3,047.00, 2026-01-06 (Window Scanner run, Trainer report <code>20260809-122318</code>, which itself PASSED the red-box gate — the gate only checks "was something highlighted", the same gap as 3.3). The box encloses the vendor's own letterhead line ("Children's Vision Int. Inc" — repeated top-left/top-right) instead of the $3,047.00 total in the giving table below.</div>
-      </div>
-    </div>
+    <p><em>The picture was removed because this repository is public.</em> The Trainer's red-box gate passed this run, because it only checks "was something highlighted", the same gap as 3.3. The box encloses the vendor's own letterhead line instead of the total in the table below it.</p>
     <p class="lede">Ran the real OCR + scoring pipeline against this exact archived image, with the expense's real evidence (date 2026-01-06, amount 3047.00, description "Children's Vision Int. Inc."):</p>
     <pre><code>DECISIVE_SCORE = 10
 Total OCR candidates: 359

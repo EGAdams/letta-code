@@ -28,6 +28,7 @@ import {
   collectExpenseIds,
 } from "./red-box-gate.ts";
 import { intakeStatusDetail } from "./intake-status-detail.ts";
+import { trainerReportsDir } from "./reports-dir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -94,7 +95,7 @@ function buildReportPath(args) {
     .toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const scanner = args.scanner.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
   const dispatch = String(args.dispatchedAt).replace(/[^0-9]/g, '');
-  return join(HERE, 'reports', `${stamp}_${scanner || 'scanner'}_d${dispatch}.md`);
+  return join(trainerReportsDir(), `${stamp}_${scanner || 'scanner'}_d${dispatch}.md`);
 }
 
 // The manual is HTML meant for a browser; strip it to readable text so it fits the
@@ -359,8 +360,7 @@ async function main() {
   // contract's observable outcome is a report file, so retry the whole session
   // (fresh context; the instructions are stateless — everything is re-derived
   // from Mazda's transcript) until one exists or the time budget runs out.
-  const REPORTS_DIR = join(HERE, 'reports');
-  mkdirSync(REPORTS_DIR, { recursive: true });
+  mkdirSync(trainerReportsDir(), { recursive: true, mode: 0o700 });
   const startMs = Date.now();
   const reportWritten = () => {
     try { return statSync(args.reportPath).mtimeMs >= startMs; }

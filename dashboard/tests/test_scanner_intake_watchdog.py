@@ -7,8 +7,14 @@ until a manual scan timed out with nothing to show for it.
 """
 from __future__ import annotations
 
+import importlib
 import json
+import os
+import subprocess
 import time
+from pathlib import Path
+
+import pytest
 
 from health import scanner_intake_watchdog as watchdog
 
@@ -109,3 +115,26 @@ def test_a_corrupt_pointer_file_is_reported_not_raised(monkeypatch, tmp_path):
     result = watchdog.scanner_intake_watchdog_health()
     assert result['ok'] is False
     assert 'cannot read' in result['text']
+
+
+@pytest.mark.parametrize('setting, expected', [
+    ('/somewhere/else', '/somewhere/else'),
+    ('', os.path.expanduser('~/.local/share/letta-dashboard/trainer_reports')),
+])
+def test_reports_are_read_from_the_one_setting_outside_the_repository(monkeypatch, setting, expected):
+    monkeypatch.setenv('TRAINER_REPORTS_DIR', setting)
+    try:
+        assert importlib.reload(watchdog).TRAINER_REPORTS_DIR == expected
+    finally:
+        monkeypatch.undo()
+        importlib.reload(watchdog)
+
+
+def test_private_reports_and_pictures_cannot_be_added_to_this_repository_again():
+    root = Path(watchdog.__file__).resolve().parents[2]
+    private = ['dashboard/trainer/reports/a.md', 'dashboard/red_box_project_assets/a.jpg',
+               'dashboard/dashboard/red_box_project_assets/a.jpg', 'output/playwright/a.png', '.playwright-mcp/a.png',
+               'dashboard/.playwright-mcp/a.png', 'a.png', 'dashboard/a.png']
+    kept = ['dashboard/sound_equipment/images/a.png', 'assets/a.png']
+    asked = subprocess.run(['git', 'check-ignore', '--no-index', *private, *kept], cwd=root, capture_output=True, text=True)
+    assert asked.stdout.split() == private

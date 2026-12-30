@@ -83,8 +83,8 @@ minutes, or a blocker's instructions don't resolve after two honest
 attempts, don't keep looping silently and don't guess to force it green.
 Instead:
 
-1. Write a stuck report to `dashboard/trainer/reports/<UTC
-   YYYYMMDD-HHMMSS>_report-repair.md` (same directory Trainer's own reports
+1. Write a stuck report to `~/.local/share/letta-dashboard/trainer_reports/<UTC
+   YYYYMMDD-HHMMSS>_report-repair.md` (or `$TRAINER_REPORTS_DIR` if set; never inside the repository; same directory Trainer's own reports
    live in) with this shape:
 
    ```markdown
