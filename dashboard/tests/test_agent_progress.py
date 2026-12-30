@@ -168,6 +168,20 @@ def test_credentials_and_card_numbers_never_pass(text):
     assert not any(leak in out for leak in ('abcdefgh1234', 'zzz999', '1111', '822463'))
 
 
+@pytest.mark.parametrize('text', [
+    'clone https://user:zzz999@host/repo', 'postgres://:zzz999@db/x', 'https://zzz999abcdefghijk@github.com/x',
+    'the password is zzz999', 'Password was "zzz999"', 'api key is zzz999', 'passphrase is correct-zzz999'])
+def test_logins_in_urls_and_credentials_said_in_words_never_pass(text):
+    assert 'zzz999' not in ap.redact(text)
+
+
+@pytest.mark.parametrize('text', [
+    'The OAuth token is expired.', 'password is wrong', 'the token was rejected, sign in again',
+    'see https://host:8765/path', 'the secret is not set'])
+def test_a_credentials_state_stays_readable(text):
+    assert ap.redact(text) == text
+
+
 def test_ordinary_lines_with_dates_stay_readable():
     assert ap.redact('ran 2026-12-26 14:22 ok') == 'ran 2026-12-26 14:22 ok'
 
@@ -285,17 +299,3 @@ def test_a_refusal_from_the_bridge_is_not_recorded_as_sent(tmp_path):
     service._post = service_module.AgentProgressService._post.__get__(service)
     assert service.assign(ask())['ok'] is False
     assert service._load() == []
-
-
-@pytest.mark.parametrize('text', [
-    'clone https://user:zzz999@host/repo', 'postgres://:zzz999@db/x', 'https://zzz999abcdefghijk@github.com/x',
-    'the password is zzz999', 'Password was "zzz999"', 'api key is zzz999', 'passphrase is correct-zzz999'])
-def test_logins_in_urls_and_credentials_said_in_words_never_pass(text):
-    assert 'zzz999' not in ap.redact(text)
-
-
-@pytest.mark.parametrize('text', [
-    'The OAuth token is expired.', 'password is wrong', 'the token was rejected, sign in again',
-    'see https://host:8765/path', 'the secret is not set'])
-def test_a_credentials_state_stays_readable(text):
-    assert ap.redact(text) == text
