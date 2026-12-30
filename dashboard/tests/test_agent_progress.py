@@ -38,6 +38,9 @@ def task(task_id, name, state='running'):
             'attempts': 1, 'created_at': NOW - 100, 'claimed_at': NOW - 90}
 
 
+LISTED = {'codex', 'sheila', 'dad-codex'}
+
+
 def inputs(tasks=(), agents=None, rows=(), open_requests=(), **changes):
     fields = dict(
         agents=src(agents or [agent('codex'), agent('sheila'), agent('dad-codex')]),
@@ -135,17 +138,17 @@ def event(second, phase, message):
 def test_console_is_ordered_incremental_bounded_and_redacted():
     rows = [{'id': 't_a', 'agent': 'codex', 'events': [
         event(2, 'progress', 'token=abc123 mail x@y.com acct 123456789012'), event(1, 'claimed', 'claimed')]}]
-    lines = ap.console(rows, [], 'codex')['lines']
+    lines = ap.console(rows, [], 'codex', listed=LISTED)['lines']
     assert [line['phase'] for line in lines] == ['claimed', 'progress']
     assert not any(leak in lines[1]['message'] for leak in ('abc123', 'x@y.com', '123456789012'))
-    assert ap.console(rows, [], 'codex', lines[-1]['at'] + ap.CONSOLE_OVERLAP_SECONDS)['lines'] == []
+    assert ap.console(rows, [], 'codex', lines[-1]['at'] + ap.CONSOLE_OVERLAP_SECONDS, listed=LISTED)['lines'] == []
     many = [{'id': 't', 'agent': 'codex', 'events': [event(i % 60, 'progress', 'm') for i in range(500)]}]
-    assert len(ap.console(many, [], 'codex')['lines']) == ap.CONSOLE_LINES
+    assert len(ap.console(many, [], 'codex', listed=LISTED)['lines']) == ap.CONSOLE_LINES
 
 
 def test_private_agents_show_no_step_text():
     rows = [{'id': 't_a', 'agent': 'dad-codex', 'events': [event(1, 'progress', 'reading the letter from Bob')]}]
-    assert 'Bob' not in ap.console(rows, [], 'dad-codex')['lines'][0]['message']
+    assert 'Bob' not in ap.console(rows, [], 'dad-codex', listed=LISTED)['lines'][0]['message']
     board = ap.build_board(inputs([task('t_a', 'dad-codex')], rows=rows), NOW)
     assert 'Bob' not in json.dumps(board)
 
@@ -154,7 +157,7 @@ def test_private_agents_show_no_step_text():
 def test_every_step_phase_is_hidden_for_private_agents(phase):
     rows = [{'id': 't_a', 'agent': 'dad-codex', 'status': 'failed', 'error': 'Bob lab result',
              'events': [event(1, phase, "search 'Bob' Mail")]}]
-    assert 'Bob' not in json.dumps(ap.console(rows, [], 'dad-codex'))
+    assert 'Bob' not in json.dumps(ap.console(rows, [], 'dad-codex', listed=LISTED))
     assert 'Bob' not in json.dumps(ap.build_board(inputs([task('t_a', 'dad-codex')], rows=rows), NOW))
     assert 'Bob' not in json.dumps(ap.build_board(inputs(rows=rows), NOW))
 
@@ -206,7 +209,7 @@ def test_failures_are_dated_when_they_failed():
     failure = {'agent': 'codex', 'task_id': 't_f', 'created_at': 10, 'failed_at': 500, 'error': 'boom'}
     board = ap.build_board(inputs(failures=src([failure])), NOW)
     assert cards(board)['codex']['history'][0]['at'] == 500
-    assert ap.console([], [failure], 'codex', 400.0)['lines'][0]['at'] == 500
+    assert ap.console([], [failure], 'codex', 400.0, listed=LISTED)['lines'][0]['at'] == 500
 
 
 def test_a_failed_read_keeps_the_last_good_value_marked_stale():
@@ -299,3 +302,100 @@ def test_a_refusal_from_the_bridge_is_not_recorded_as_sent(tmp_path):
     service._post = service_module.AgentProgressService._post.__get__(service)
     assert service.assign(ask())['ok'] is False
     assert service._load() == []
+
+
+def ledger_row(status, phases, at=NOW - 60, agent_name='codex'):
+    return {'id': 't_a', 'agent': agent_name, 'status': status, 'last_update': at, 'queue_age': 5, 'run_duration': None,
+            'events': [event(second, phase, phase) for second, phase in phases]}
+
+
+def judged(row, state, queue=None):
+    """The board as the service builds it: the local row goes through task_truth.reconcile first."""
+    queue = queue or src({'tasks': [task('t_a', row['agent'], state)] if state else [], 'complete': True})
+    read = {'queue': queue, 'failures': src([])}
+    rows = task_truth.reconcile([row], lambda name: read[name])
+    return rows[0], ap.build_board(inputs(rows=rows, queue=queue), NOW)
+
+
+def test_a_sent_task_is_queued_and_a_claimed_one_is_running():
+    row, board = judged(ledger_row('queued', [(1, 'sent')]), 'queued')
+    card = cards(board)['codex']
+    assert (row['status'], card['status'], len(card['queued']), card['running']) == ('queued', 'queued', 1, [])
+    row, board = judged(ledger_row('running', [(1, 'sent'), (2, 'claimed')]), 'running')
+    card = cards(board)['codex']
+    assert (row['status'], card['status'], len(card['running']), card['queued']) == ('running', 'running', 1, [])
+
+
+def test_events_out_of_order_never_move_a_claimed_task_back():
+    row, board = judged(ledger_row('queued', [(2, 'claimed'), (1, 'sent')]), 'running')
+    assert row['status'] == 'running' and cards(board)['codex']['status'] == 'running'
+    row, board = judged(ledger_row('running', [(2, 'claimed'), (1, 'sent')]), None)
+    card = cards(board)['codex']
+    assert row['status'] == 'ended' and (card['running'], card['queued']) == ([], []), 'over before its claim was read'
+
+
+@pytest.mark.parametrize('queue', [src({'tasks': [], 'complete': True}, stale=True), src({'tasks': [], 'complete': False})])
+def test_a_stale_or_cut_off_queue_changes_no_row_and_calls_nobody_idle(queue):
+    row, board = judged(ledger_row('running', [(2, 'claimed')]), None, queue)
+    assert row['status'] == 'running' and cards(board)['codex']['status'] == 'unknown'
+
+
+def test_a_task_for_an_agent_nobody_lists_is_still_shown():
+    row, board = judged(ledger_row('queued', [(1, 'sent')], agent_name='brand-new'), 'queued')
+    assert board['summary']['queued_tasks'] == 1 and row['status'] == 'queued'
+    card = cards(board)['brand-new']
+    assert (card['status'], card['queued'][0]['task_id']) == ('queued', 't_a')
+    assert service_module.refusal_for(card), 'seen in the queue is not registered: nothing may be assigned to it'
+
+
+def unlisted_board(**changes):
+    row = ledger_row('running', [(1, 'sent'), (2, 'claimed'), (3, 'progress')], agent_name='brand-new')
+    row['events'][-1]['message'] = 'reading the letter from Bob'
+    old = {**ledger_row('failed', []), 'id': 't_old', 'agent': 'brand-new', 'error': 'no reply from Bob'}
+    given = inputs(tasks=[task('t_a', 'brand-new', 'running')], rows=[row, old])
+    for name, value in changes.items():
+        setattr(given, name, value)
+    return [row, old], ap.build_board(given, NOW)
+
+
+def test_an_unlisted_agents_work_is_private_on_the_card_and_in_the_console(tmp_path):
+    rows, board = unlisted_board()
+    card = cards(board)['brand-new']
+    assert card['private'] is True and card['running'][0]['current_step'] == 'details hidden (private work)'
+    assert card['history'][0]['error'] == 'details hidden (private work)'
+    assert 'Bob' not in json.dumps(card)
+    failure = {'agent': 'brand-new', 'task_id': 't_f', 'failed_at': 500, 'error': 'Bob again'}
+    assert 'Bob' not in json.dumps(ap.console(rows, [failure], 'brand-new', listed=LISTED))
+    assert cards(ap.build_board(inputs(), NOW))['codex']['private'] is False
+
+
+def test_the_service_tells_the_console_who_is_listed():
+    class Gateway:
+        def read(self, name):
+            return src([agent('codex')] if name == 'agents' else [])
+    rows = [{**ledger_row('running', [(3, 'progress')], agent_name=name), 'id': name} for name in ('codex', 'brand-new')]
+    for row in rows:
+        row['events'][-1]['message'] = 'about Bob'
+    service = service_module.AgentProgressService.__new__(service_module.AgentProgressService)
+    service._gateway, service._rows, service._local_agents = Gateway(), lambda: rows, lambda: []
+    assert 'Bob' in json.dumps(service.console('codex'))
+    assert 'Bob' not in json.dumps(service.console('brand-new'))
+
+
+def test_an_unlisted_agent_is_not_counted_as_registered():
+    _, board = unlisted_board()
+    assert board['summary']['registered'] == 3 and len(board['agents']) == 4 and board['summary']['running'] == 1
+
+
+def test_no_computers_check_in_vouches_for_an_unlisted_agent_or_against_it():
+    for workers in (src(WORKERS), src([])):
+        card = cards(unlisted_board(workers=workers)[1])['brand-new']
+        assert (card['machine_label'], card['heartbeat_at'], card['status']) == ('unknown computer', None, 'running')
+
+
+def test_an_unread_registry_is_not_called_a_missing_entry():
+    _, board = unlisted_board(agents=src(None))
+    card = cards(board)['brand-new']
+    assert 'could not be read' in card['role'] and 'Not in either' not in card['role'] and card['private'] is True
+    assert board['summary']['registered'] is None
+    assert cards(unlisted_board()[1])['brand-new']['role'] == 'Not in either agent registry.'
