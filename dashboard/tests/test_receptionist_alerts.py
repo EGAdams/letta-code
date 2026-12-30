@@ -82,3 +82,27 @@ def test_acknowledge_goes_to_the_named_receptionist():
 def test_default_sources_are_the_three_sidecars():
     assert sorted(receptionist_alerts.sources()) == [
         'adw_tasks', 'bridge', 'cashy', 'factory', 'liz', 'sydney', 'toyota', 'yolanda']
+
+
+class _Holds:
+    def __init__(self, reasons):
+        self.reasons, self.asked = reasons, None
+
+    def holds(self, texts):
+        self.asked = texts
+        return {k: v for k, v in self.reasons.items() if k in texts}
+
+
+def test_collect_says_which_alerts_need_their_owner_and_keeps_them_listed():
+    bridges = {
+        'adw_tasks': _Fake('ADW', {'ok': True, 'alerts': [
+            {'id': 'x1', 'task_id': 't_1', 'spoken': 's', 'diagnostics': 'why'},
+            {'id': 'x2', 'task_id': 't_2', 'spoken': 'done', 'kind': 'task_completed'}]}),
+        'sydney': _Fake('Sydney', {'ok': True, 'alerts': [{'id': 'a1', 'spoken': 'plan failed'}]}),
+        'bridge': _Fake('Bridge', {'ok': False, 'reachable': True, 'alerts': [], 'error': 'timed out'}),
+    }
+    holds = _Holds({'task:t_1': 'a repair', 'task:t_2': 'never asked', 'bridge:unreadable': 'network'})
+    out = receptionist_alerts.collect(bridges, holds)
+    assert holds.asked == {'task:t_1': 'why', 'sydney:a1': 'plan failed', 'bridge:unreadable': 'timed out'}
+    assert [a.get('needs_owner') for a in out['alerts']] == ['a repair', None, None]
+    assert out['errors'][0]['needs_owner'] == 'network'

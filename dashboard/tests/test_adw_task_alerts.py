@@ -156,3 +156,18 @@ def test_entries_missing_a_task_id_are_skipped(tmp_path):
 def test_collect_tags_adw_task_cards_with_the_source_name(tmp_path):
     out = receptionist_alerts.collect({'adw_tasks': _source(tmp_path, [STALL])})
     assert [(a['agent'], a['name']) for a in out['alerts']] == [('adw_tasks', 'ADW Supervisor')]
+
+
+def _failed(tmp_path, **failure):
+    alert = {**FAILURE, 'failure': {**FAILURE['failure'], **failure}}
+    return _source(tmp_path, [alert]).alerts()['alerts'][0]['diagnostics']
+
+
+def test_a_failed_task_card_carries_the_real_reason_not_only_the_advice(tmp_path):
+    assert _failed(tmp_path, agent='codex', operation='inspect') == 'codex inspect ended failed: boom'
+    assert _failed(tmp_path, error=None).endswith('no reason was recorded')
+
+
+def test_the_reason_withholds_credentials_and_private_agents_words(tmp_path):
+    assert 'hunter22' not in _failed(tmp_path, agent='codex', error='login failed: password=hunter22')
+    assert 'a private letter' not in _failed(tmp_path, agent='dad-email', error='a private letter')

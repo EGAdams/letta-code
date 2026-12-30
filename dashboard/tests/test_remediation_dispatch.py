@@ -211,3 +211,124 @@ def test_a_retry_the_bridge_refuses_keeps_the_next_click_on_a_fresh_key(tmp_path
     for _ in range(2):
         assert service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p'})['ok'] is False
     assert [c[0] for c in runner.calls] == ['a1', 'a1:retry2', 'a1:retry2']
+
+
+class SequenceRunner:
+    """A new task id for every run, as the Bridge gives."""
+
+    def __init__(self):
+        self.calls = []
+
+    def run(self, alert_key, model_id, prompt):
+        self.calls.append(alert_key)
+        return RemediationOutcome(ok=True, task_id=f't_{len(self.calls)}', status='queued')
+
+
+FAILED = RemediationStatus(ok=True, task_id='', state='failed', terminal=True, succeeded=False)
+
+
+def _repairs(tmp_path, reader=None):
+    runner = SequenceRunner()
+    service = rd.RemediationDispatchService(tmp_path / 'state.json', runner, registry_path=_registry(tmp_path),
+                                            clock=lambda: 1000.0, status_reader=reader)
+    return service, runner
+
+
+def _click(service, key, prompt='boom', **extra):
+    return service.dispatch({'alert_key': key, 'model_id': 'good-model', 'prompt': prompt, **extra})
+
+
+def test_a_failed_repair_is_linked_to_its_incident_and_never_repaired(tmp_path):
+    service, runner = _repairs(tmp_path, FakeStatusReader(FAILED))
+    _click(service, 'bridge:al_1', title='a request stalled', request_id='rq_1')
+    before = (tmp_path / 'state.json').read_text()
+    result = _click(service, 'task:t_1')
+    assert result['ok'] is False and result['error'] == 'repair_needs_owner'
+    assert result['origin_key'] == 'bridge:al_1'
+    assert 'a request stalled' in result['detail'] and 'rq_1' in result['detail']
+    assert runner.calls == ['bridge:al_1']
+    assert (tmp_path / 'state.json').read_text() == before
+
+
+def test_a_chain_already_in_the_ledger_leads_back_to_the_first_incident(tmp_path):
+    (tmp_path / 'state.json').write_text(json.dumps({
+        'bridge:al_1': {'status': 'submitted', 'task_id': 't_a', 'title': 'the first'},
+        'task:t_a': {'status': 'submitted', 'task_id': 't_b'},
+        'task:t_b': {'status': 'submitted', 'task_id': 't_c'}}))
+    service, runner = _repairs(tmp_path, FakeStatusReader(FAILED))
+    for key in ('task:t_a', 'task:t_b', 'task:t_c'):   # two were dispatched before; a retry of them is refused too
+        assert _click(service, key)['origin_key'] == 'bridge:al_1'
+    assert runner.calls == []
+
+
+def test_a_ledger_that_names_itself_does_not_loop(tmp_path):
+    (tmp_path / 'state.json').write_text(json.dumps({
+        'task:t_a': {'status': 'submitted', 'task_id': 't_b'}, 'task:t_b': {'status': 'submitted', 'task_id': 't_a'}}))
+    service, _ = _repairs(tmp_path)
+    assert isinstance(service.holds({'task:t_a': 'x'}), dict)
+
+
+def test_the_repair_a_retry_replaced_is_still_known_as_a_repair(tmp_path):
+    service, runner = _repairs(tmp_path, FakeStatusReader(FAILED))
+    _click(service, 'bridge:al_1')
+    _click(service, 'bridge:al_1')
+    assert runner.calls == ['bridge:al_1', 'bridge:al_1:retry2']
+    assert _click(service, 'task:t_1')['error'] == 'repair_needs_owner'
+    assert _click(service, 'task:t_2')['error'] == 'repair_needs_owner'
+
+
+@pytest.mark.parametrize('error', [
+    "the gateway could not be asked for its alerts ([Errno 101] Network is unreachable)",
+    'the gateway could not be asked for its alerts ([Errno -3] Temporary failure in name resolution)',
+    'TimeoutError'])
+def test_a_network_outage_is_not_a_coding_task(tmp_path, error):
+    service, runner = _repairs(tmp_path)
+    assert _click(service, 'bridge:unreadable', error)['error'] == 'network_outage'
+    assert runner.calls == [] and not (tmp_path / 'state.json').exists()
+
+
+@pytest.mark.parametrize(('key', 'error'), [
+    ('toyota:unreadable', 'PermissionError'), ('bridge:unreadable', 'malformed gateway alerts reply'),
+    ('task:t_other', 'the test timed out waiting for a lock')])
+def test_other_failures_can_still_be_dispatched(tmp_path, key, error):
+    service, runner = _repairs(tmp_path)
+    assert _click(service, key, error)['ok'] is True
+    assert runner.calls == [key]
+    assert service.holds({key: error}) == {}
+
+
+def test_a_status_refresh_during_a_dispatch_is_not_lost(tmp_path):
+    service, runner = _repairs(tmp_path)
+    _click(service, 'a1')
+    real = runner.run
+
+    def run(*args):
+        service._status_reader = FakeStatusReader(RemediationStatus(ok=True, task_id='t_1', state='running', terminal=False))
+        service.status('a1')
+        return real(*args)
+    runner.run = run
+    _click(service, 'a2')
+    state = json.loads((tmp_path / 'state.json').read_text())
+    assert state['a1']['task_state'] == 'running' and state['a2']['status'] == 'submitted'
+
+
+def test_two_clicks_at_once_through_separate_services_dispatch_once(tmp_path):
+    import threading
+    import time
+    runner = SequenceRunner()
+    real = runner.run
+
+    def slow(*args):
+        time.sleep(0.05)
+        return real(*args)
+    runner.run = slow
+    registry = _registry(tmp_path)
+
+    def click():
+        _click(rd.RemediationDispatchService(tmp_path / 'state.json', runner, registry_path=registry), 'a1')
+    threads = [threading.Thread(target=click) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert runner.calls == ['a1']

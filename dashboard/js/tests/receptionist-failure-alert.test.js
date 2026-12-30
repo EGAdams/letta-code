@@ -410,6 +410,47 @@ async function settle(n = 3) {
   for (let i = 0; i < n; i++) await Promise.resolve();
 }
 
+describe("ReceptionistFailureAlert — needs its owner", () => {
+  test("a failed repair and a network outage stay red, say why, and offer no agent", async () => {
+    const t = setup({
+      ok: true,
+      alerts: [{ ...PLAN, needs_owner: "This task was already a repair." }],
+      errors: [
+        { agent: "bridge", error: "timed out", needs_owner: "Network down." },
+      ],
+    });
+    await t.alert.poll();
+    const cards = t.cards();
+    expect(cards.length).toBe(2);
+    for (const card of cards) {
+      expect(card.dataset.tone).toBe("failed");
+      expect(
+        card.querySelector(".receptionist-failure-alert-execute"),
+      ).toBeNull();
+    }
+    const notes = cards.map(
+      (c) => c.querySelector(".receptionist-failure-alert-owner").textContent,
+    );
+    expect(notes[0]).toContain("already a repair");
+    expect(notes[1]).toContain("Network down.");
+  });
+
+  test("the reason survives merging two alerts about one task", async () => {
+    const t = setup({
+      ok: true,
+      alerts: [
+        { ...PLAN, id: "a", task_id: "t_1", severity: "urgent" },
+        { ...PLAN, id: "b", task_id: "t_1", needs_owner: "Already a repair." },
+      ],
+    });
+    await t.alert.poll();
+    expect(t.cards().length).toBe(1);
+    expect(
+      t.cards()[0].querySelector(".receptionist-failure-alert-owner"),
+    ).not.toBeNull();
+  });
+});
+
 describe("ReceptionistFailureAlert — Execute agent", () => {
   test("a short failing card shows exactly Got it and Execute agent, plus the close icon", async () => {
     const t = setupExecute();

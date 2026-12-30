@@ -71,6 +71,12 @@ export function buildRemediationPrompt(alert, { generatedAt, host } = {}) {
       `- ${redactSecrets(s.title || "")}: ${redactSecrets(s.text || "")}`.trim(),
     );
 
+  const reach = [
+    "",
+    "## What this session can see",
+    "This session has no Bridge tools: it cannot read a task, request or result, so the text above is all there is.",
+    "If that is not enough to act on, change nothing, name the record that is needed and who owns it, and stop.",
+  ];
   const secrets = [
     "",
     "## Secrets",
@@ -90,13 +96,14 @@ export function buildRemediationPrompt(alert, { generatedAt, host } = {}) {
       `- Alert ID(s): ${ids.join(", ")} (alert ids, not task ids)`,
       "",
       "## What to do",
-      "1. Read the current record first (request_status or get_agent_task_result); it may have moved on.",
-      "2. Do the next step once, or record the real blocker and its owner, or close it with the reason.",
+      "1. Work from the report above; it may have moved on since.",
+      "2. Do the next step here once, or name the real blocker and its owner in your answer.",
       "3. Never resend a task, print or mail to clear an alert, and never add a progress note only to reset the timer.",
       "4. Change code only if the record itself is wrong, and then say which part.",
       "",
       "## Done when",
       "- [ ] The request has evidence of completion, a named blocker and owner, or a recorded reason for closing it.",
+      ...reach,
       ...secrets,
     ].join("\n");
   }
@@ -137,6 +144,7 @@ export function buildRemediationPrompt(alert, { generatedAt, host } = {}) {
     "- [ ] The exact error text above no longer occurs for this agent/task.",
     "- [ ] A new or updated automated test reproduces the original failure and asserts it is fixed.",
     "- [ ] The existing test suite still passes.",
+    ...reach,
     ...secrets,
   );
   return lines.join("\n");

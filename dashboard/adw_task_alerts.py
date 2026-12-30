@@ -25,6 +25,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from monitoring.agent_progress import redact
+from monitoring.request_privacy import PRIVATE_AGENTS, WITHHELD
 from monitoring.supervisor_contracts import PublishedSupervisorState
 
 DEFAULT_STATE_PATH = Path(os.path.expanduser('~/.cache/agent_bridge/adw_supervisor_state.json'))
@@ -94,7 +96,8 @@ class AdwTaskAlertSource:
             return {'id': card_id, 'kind': 'task_failed', 'task_id': task_id, 'severity': 'urgent',
                     'title': f"ADW supervisor: task {task_id} {status} (URGENT)",
                     'speech': f"{subject} {'timed out' if 'timeout' in status or status == 'timed_out' else 'failed'}.",
-                    'spoken': str(failure.get('message') or last_message or f'Task {task_id} ended {status}.')}
+                    'spoken': str(failure.get('message') or last_message or f'Task {task_id} ended {status}.'),
+                    'diagnostics': AdwTaskAlertSource._reason(failure, status)}
 
         observation_error = alert.get('observation_error')
         if observation_error:
@@ -116,6 +119,14 @@ class AdwTaskAlertSource:
         return {'id': f"adw-{task_id}-{tier}", 'kind': f'task_{tier}', 'task_id': task_id, 'severity': severity,
                 'title': title, 'speech': f'{subject} {what}.',
                 'spoken': str(last_message or f'Task {task_id} {what}.'), 'actionable': tier != 'warn'}
+
+    @staticmethod
+    def _reason(failure: dict[str, Any], status: str) -> str:
+        """Why the task failed. ``message`` is the same advice for every failure, so a repair prompt built
+        from it named no error at all."""
+        agent = str(failure.get('agent') or 'unknown agent')
+        error = WITHHELD if agent in PRIVATE_AGENTS else redact(failure.get('error')) or 'no reason was recorded'
+        return f"{agent} {failure.get('operation') or 'task'} ended {status}: {error}"
 
     def _cards(self) -> list[dict[str, Any]]:
         state = self._state()

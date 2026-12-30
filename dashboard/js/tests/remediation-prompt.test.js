@@ -124,5 +124,7 @@ describe("a Star Trek Bridge gateway alert", () => {
     expect(out).toContain("# Follow-through needed:");
     expect(out).toContain("alert ids, not task ids");
     expect(out).not.toContain("Re-run the task");
+    expect(out).not.toContain("get_agent_task_result");
+    expect(out).toContain("This session has no Bridge tools");
   });
 });

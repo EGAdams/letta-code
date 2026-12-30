@@ -144,3 +144,9 @@ def test_missing_failure_fields_and_worker_silence():
     assert 'Reason unknown. Task ID ending unknown.' in speech
     silent = dict(alert_id='b', kind='worker_silent', details={'worker': "Worker 'lab' (takes every task)"})
     assert GatewayAlertSource._card(silent)['speech'] == "Bridge, Worker 'lab' stopped checking in."
+
+
+def test_a_card_about_a_request_names_it_so_a_repair_can_be_joined_to_its_owner():
+    alert = {'alert_id': 'al_1', 'kind': 'request_stalled', 'problem': 'p', 'details': {'request_id': 'rq_abc123'}}
+    assert GatewayAlertSource._card(alert)['request_id'] == 'rq_abc123'
+    assert 'request_id' not in GatewayAlertSource._card({**alert, 'details': {}})

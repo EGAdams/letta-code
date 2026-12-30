@@ -97,10 +97,14 @@ export class ReceptionistFailureAlert {
         severity: alert.severity || "notice",
         outcome: alert.outcome || "",
         actionable: alert.actionable !== false,
+        needsOwner: alert.needs_owner || "",
+        requestId: alert.request_id || "",
       };
       const existing = live.get(key);
       if (existing) {
         existing.sources.push(item);
+        existing.needsOwner ||= item.needsOwner;
+        existing.requestId ||= item.requestId;
         if (item.outcome !== "succeeded") existing.outcome = item.outcome;
         if (severityRank(item.severity) > severityRank(existing.severity)) {
           existing.title = item.title;
@@ -120,6 +124,7 @@ export class ReceptionistFailureAlert {
         title: `${err.name || err.agent} can't read her failure alerts`,
         text: err.error || "unknown error",
         ackable: false,
+        needsOwner: err.needs_owner || "",
         sources: [],
       });
     }
@@ -350,8 +355,13 @@ export class ReceptionistFailureAlert {
       ack.addEventListener("click", () => this.acknowledge(key, alert));
       card.appendChild(ack);
     }
+    // A failed repair or a network outage stays red, and says who has to act.
     if (tone.name === "failed")
-      card.appendChild(this._executeBlock(key, alert, tone));
+      card.appendChild(
+        alert.needsOwner
+          ? this._ownerNote(alert.needsOwner)
+          : this._executeBlock(key, alert, tone),
+      );
     if (long) {
       const more = this._doc.createElement("button");
       more.type = "button";
@@ -399,6 +409,15 @@ export class ReceptionistFailureAlert {
     card.appendChild(close);
     this._box().appendChild(card);
     return card;
+  }
+
+  /** In place of "Execute agent": why no coding agent is offered for this alert. */
+  _ownerNote(reason) {
+    const note = this._doc.createElement("div");
+    note.className = "receptionist-failure-alert-owner";
+    Object.assign(note.style, { marginTop: "8px", fontWeight: "600" });
+    note.textContent = `Needs its owner. ${reason}`;
+    return note;
   }
 
   /**
@@ -520,6 +539,7 @@ export class ReceptionistFailureAlert {
         title: alert.title || "",
         agent: alert.agent || "",
         task_id: (alert.ids || [])[0] || "",
+        ...(alert.requestId ? { request_id: alert.requestId } : {}),
       });
     } catch (err) {
       status.textContent = `Could not reach the dashboard to dispatch (${err?.message || err}). Copy the prompt below instead.`;

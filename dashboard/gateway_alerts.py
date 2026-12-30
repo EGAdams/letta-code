@@ -180,7 +180,8 @@ class GatewayAlertSource:
                 'severity': severity,
                 'title': f'Star Trek Bridge: {what}' + ('' if severity == 'notice' else f' ({severity.upper()})'),
                 'speech': speech,
-                'spoken': diagnostic}
+                'spoken': diagnostic,
+                **({'request_id': details['request_id']} if details.get('request_id') else {})}
 
     def acknowledge_alerts(self, ids: list[str] | None, timeout: float = 8,
                            opener=urllib.request.urlopen) -> dict[str, Any]:

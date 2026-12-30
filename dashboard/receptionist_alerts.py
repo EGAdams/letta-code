@@ -27,6 +27,7 @@ import toyota_service
 import gateway_alerts
 import factory_alerts
 import adw_task_alerts
+import remediation_dispatch
 from receptionist_sidecar import ReceptionistAlertAckRequest
 
 
@@ -40,6 +41,12 @@ class IAlertSource(Protocol):
     def acknowledge_alerts(self, ids: list[str] | None) -> dict[str, Any]: ...
 
 
+class IRepairHolds(Protocol):
+    """Which alerts must not be handed to a coding agent, and why."""
+
+    def holds(self, texts: dict[str, str]) -> dict[str, str]: ...
+
+
 def sources() -> dict[str, IAlertSource]:
     # A function, not a constant, so a test's rebind of BRIDGE is seen.
     return {'toyota': toyota_service.BRIDGE, 'sydney': sydney_service.BRIDGE,
@@ -49,12 +56,15 @@ def sources() -> dict[str, IAlertSource]:
             'adw_tasks': adw_task_alerts.from_environment()}
 
 
-def collect(bridges: dict[str, IAlertSource] | None = None) -> dict[str, Any]:
+def collect(bridges: dict[str, IAlertSource] | None = None, repairs: IRepairHolds | None = None) -> dict[str, Any]:
     """Every pending alert, each tagged with whose it is. Never raises.
 
     A sidecar that is down is left to Server Management; one that is up but
     cannot read its alerts is reported, because that is a silent failure too.
+    One that a coding agent must not be sent to says why in ``needs_owner``.
     """
+    if bridges is None and repairs is None:
+        repairs = remediation_dispatch.from_environment()
     alerts, errors = [], []
     for agent, bridge in (bridges or sources()).items():
         state = bridge.alerts()
@@ -63,7 +73,21 @@ def collect(bridges: dict[str, IAlertSource] | None = None) -> dict[str, Any]:
                 alerts.append({**alert, 'agent': agent, 'name': bridge.name})
         if not state.get('ok') and state.get('reachable', True):
             errors.append({'agent': agent, 'name': bridge.name, 'error': state.get('error', 'unknown error')})
+    if repairs is not None:
+        _mark_holds(alerts, errors, repairs)
     return {'ok': True, 'alerts': alerts, 'errors': errors}
+
+
+def _mark_holds(alerts: list[dict], errors: list[dict], repairs: IRepairHolds) -> None:
+    # The same keys receptionist-failure-alert.js gives its cards.
+    keyed = [(f"task:{a['task_id']}" if a.get('task_id') else f"{a['agent']}:{a['id']}",
+              str(a.get('diagnostics') or a.get('spoken') or ''), a)
+             for a in alerts if a.get('kind') != 'task_completed' and a.get('outcome') != 'succeeded']
+    keyed += [(f"{e['agent']}:unreadable", str(e['error']), e) for e in errors]
+    reasons = repairs.holds({key: text for key, text, _ in keyed})
+    for key, _, item in keyed:
+        if key in reasons:
+            item['needs_owner'] = reasons[key]
 
 
 def acknowledge(request: ReceptionistAlertAckRequest,
