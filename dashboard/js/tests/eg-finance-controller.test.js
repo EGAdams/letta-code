@@ -70,7 +70,31 @@ const JANUARY = {
   ],
 };
 
-function setup(responses) {
+const bankRow = (id, bank, amount, type = "DEBIT") => ({
+  id,
+  bank,
+  amount,
+  type,
+  date: "2025-01-03",
+  description: `ROW ${id}`,
+});
+
+const FIVE_BANKS = {
+  ...JANUARY,
+  debit_total: "-40.30",
+  credit_total: "5.00",
+  transactions: [
+    bankRow(5, "", "-10.00"),
+    bankRow(3, "Chase", "-0.10"),
+    bankRow(6, "Chase", "-0.20"),
+    bankRow(7, "Chase", "5.00", "CREDIT"),
+    bankRow(4, "American Momentum", "-10.00"),
+    bankRow(2, "Wells Fargo", "-10.00"),
+    bankRow(1, "Bank of America", "-10.00"),
+  ],
+};
+
+function setup(responses, picker = null) {
   const doc = new FakeDocument();
   const nav = doc.createElement("nav");
   const view = doc.createElement("div");
@@ -89,6 +113,7 @@ function setup(responses) {
     nav,
     view,
     doc,
+    picker,
     activateView: (id) => activated.push(id),
   });
   return { controller, nav, view, asked, activated };
@@ -172,17 +197,123 @@ describe("EgFinanceController", () => {
 
   test("January renders the four bank tabs in report order", async () => {
     const { controller, nav } = setup((url) =>
-      url.includes("month?") ? JANUARY : MONTHS,
+      url.includes("month?") ? FIVE_BANKS : MONTHS,
     );
     await controller.open();
     await controller.openMonth("2025-01");
 
-    expect(texts(nav.querySelectorAll(".tab.eg-bank-tab"))).toEqual([
+    const tabs = nav.querySelectorAll(".tab.eg-bank-tab");
+    expect(texts(tabs)).toEqual([
+      "Bank of America",
+      "Wells Fargo",
+      "Chase",
+      "American Momentum",
       "Unassigned",
     ]);
-    expect(
-      nav.querySelector(".tab.eg-bank-tab").classList.contains("active"),
-    ).toBe(true);
+    expect(tabs.map((t) => t.classList.contains("active"))).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  test("the count and the totals describe the bank shown, not the month", async () => {
+    const { controller, nav, view } = setup((url) =>
+      url.includes("month?") ? FIVE_BANKS : MONTHS,
+    );
+    await controller.open();
+    await controller.openMonth("2025-01");
+    const sentence = () =>
+      texts(view.querySelectorAll("p")).find((t) => t.startsWith("The "));
+
+    nav.querySelectorAll(".tab.eg-bank-tab")[2].click();
+    expect(sentence()).toContain("The 3 Chase bank transactions");
+    expect(sentence()).toContain("(debits -$0.30, credits $5.00)");
+    nav.querySelectorAll(".tab.eg-bank-tab")[0].click();
+    expect(sentence()).toContain("The 1 Bank of America bank transactions");
+    expect(sentence()).toContain("(debits -$10.00, credits $0.00)");
+  });
+
+  test("a saved category is still shown after changing bank tab and back", async () => {
+    const saved = {
+      ok: true,
+      transaction_id: 1,
+      category: "Groceries",
+      category_id: 501,
+      cls: "cat-eg-groceries",
+      bg: "#A9D18E",
+      fg: "#000000",
+      expense_id: null,
+      vendor_saved: true,
+      vendor_key: "kroger",
+    };
+    const opened = [];
+    const picker = {
+      setCategories() {},
+      open: (row, _tr, onSaved) => {
+        opened.push(row);
+        onSaved(saved, row);
+      },
+    };
+    const { controller, nav, view } = setup(
+      (url) =>
+        url.includes("month?")
+          ? FIVE_BANKS
+          : url.includes("categories")
+            ? { categories: [] }
+            : MONTHS,
+      picker,
+    );
+    await controller.open();
+    await controller.openMonth("2025-01");
+    const [first, second] = nav.querySelectorAll(".tab.eg-bank-tab");
+    const row = () => view.querySelector("tr[data-transaction-id]");
+    first.click();
+    row().click();
+    second.click();
+    expect(row().dataset.category).toBe("Uncategorized");
+    first.click();
+
+    expect(row().dataset.category).toBe("Groceries");
+    expect(row().dataset.cls).toBe("cat-eg-groceries");
+    expect(row().dataset.vendorKey).toBe("kroger");
+    expect(row().style.background).toBe("#A9D18E");
+    row().click();
+    expect(opened.at(-1).category_id).toBe(501);
+  });
+
+  test("a month that fails to load leaves no bank tabs from the last one", async () => {
+    let answer = JANUARY;
+    const { controller, nav } = setup((url) =>
+      url.includes("month?") ? answer : MONTHS,
+    );
+    await controller.open();
+    for (const failure of [new Error("offline"), { error: "Access denied" }]) {
+      answer = JANUARY;
+      await controller.openMonth("2025-01");
+      expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(1);
+      answer = failure;
+      await controller.openMonth("2025-01");
+      expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(0);
+    }
+  });
+
+  test("reopening leaves no bank tabs when no years are found or read", async () => {
+    let index = MONTHS;
+    const { controller, nav } = setup((url) =>
+      url.includes("month?") ? JANUARY : index,
+    );
+    for (const next of [{ years: [] }, new Error("offline")]) {
+      index = MONTHS;
+      await controller.open();
+      await controller.openMonth("2025-01");
+      expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(1);
+      index = next;
+      await controller.open();
+      expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(0);
+    }
   });
 
   test("changing year removes bank tabs from the previous month", async () => {
