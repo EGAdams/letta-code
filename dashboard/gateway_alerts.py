@@ -46,29 +46,57 @@ KIND_TITLES = {
 }
 
 
+#: What a failure is called out loud. The error itself is free text that may hold a credential or somebody's
+#: private words, and speech goes to an online voice service, so only these fixed phrases are ever spoken.
+SPOKEN_REASONS = tuple((re.compile(pattern, re.I), phrase) for pattern, phrase in (
+    (r"\blease\b.*\b(expired|lost)|\blost (its|the) (lease|worker)\b", "lease expired"),
+    (r"\busage limit|\brate limit|\bquota\b", "usage limit reached"),
+    (r"\btimed? ?out\b|\btimeout\b", "timed out"),
+    (r"\bunauthori[sz]ed\b|\bsign.?in\b|\blog.?in\b|\bauthentication\b|\b401\b", "sign-in problem"),
+    (r"\bpermission denied\b|\bforbidden\b|\bnot allowed\b|\b403\b", "permission denied"),
+    (r"\bnetwork is unreachable\b|\bconnection (refused|reset)\b|\bname resolution\b", "network problem"),
+    (r"^\W*blocked\b", "blocked, waiting for someone"),
+    (r"\bwithout changes\b|\bno.changes\b", "finished without changes"),
+))
+
+
 def _brief(value: Any, limit: int = 40) -> str:
     if not isinstance(value, str):
         return ''
     line = ' '.join(value.strip().split('\n', 1)[0].split())
-    line = re.sub(r'\b(?:t_|rq_|adw[-_]|n8n[-_])\S+|\b[0-9a-f]{12,}\b', 'ID', line, flags=re.I)
+    line = re.sub(r'\b(?:t_|rq_)\S+|\b(?:adw|n8n)[-_][0-9a-f]{6,}\b|\b[0-9a-f]{12,}\b', 'ID', line, flags=re.I)
     return line if len(line) <= limit else line[:limit].rpartition(' ')[0] or line[:limit]
 
 
+def _title(value: Any) -> str:
+    """A task's title, or nothing when it holds what a plain title does not: an address, a pair, a long number."""
+    return '' if re.search(r'[=@:/\\]|\d{4,}|[^\s-]{25,}', str(value)) else _brief(value)
+
+
+def _label(value: Any) -> str:
+    """An agent, operation or computer name: one short word, never a sentence."""
+    return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z][\w.-]{0,39}', value) else ''
+
+
+def _spoken_reason(error: Any) -> str:
+    if not isinstance(error, str) or not error.strip() or error.strip() == 'no reason recorded':
+        return 'unknown'
+    return next((phrase for pattern, phrase in SPOKEN_REASONS if pattern.search(error[:400])), 'see the dashboard')
+
+
 def _failure_speech(alert: dict, details: dict) -> str:
-    name = next((text for key in ('task_name', 'request_title', 'operation')
-                 if (text := _brief(details.get(key)))), 'unnamed task')
-    agent = _brief(details.get('agent')) or 'unknown'
-    host = _brief(details.get('machine')) or _brief(details.get('host'))
-    if not host or host == 'an unrecorded worker':
-        host = 'unknown'
-    reason = _brief(details.get('error'), 72)
-    if not reason or reason == 'no reason recorded':
-        reason = 'unknown'
+    agent, operation = _label(details.get('agent')), _label(details.get('operation'))
+    private = agent in request_privacy.PRIVATE_AGENTS
+    titles = () if private else (details.get('task_name'), details.get('request_title'))
+    name = next((text for value in titles if (text := _title(value))), operation or 'unnamed task')
+    host = _label(details.get('machine')) or _label(details.get('host')) or 'unknown'
     match = re.fullmatch(r't_([0-9a-f]{6,24})', str(alert.get('task_id')))
     suffix = match[1][-6:] if match else 'unknown'
-    outcome = 'refused' if alert['kind'] == 'task_rejected' else 'failed'
-    return (f'Bridge, {name} {outcome}. Agent {agent}, host {host}. '
-            f'Reason {reason.rstrip(".")}. Task ID ending {suffix}.')
+    refused = alert['kind'] == 'task_rejected'
+    reason = 'withheld' if private else _spoken_reason(details.get('error'))
+    said = '' if refused and reason == 'see the dashboard' else f'Reason {reason}. '
+    return (f"Bridge, {name} {'refused' if refused else 'failed'}. Agent {agent or 'unknown'}, host {host}. "
+            f'{said}Task ID ending {suffix}.')
 
 
 def _rows(value: Any) -> list[dict]:
@@ -151,6 +179,7 @@ class GatewayAlertSource:
 
     @staticmethod
     def _card(alert: dict) -> dict[str, Any]:
+        alert = {**alert, 'kind': str(alert.get('kind'))}
         what = KIND_TITLES.get(str(alert.get('kind')), 'something needs attention')
         severity = str(alert.get('severity') or 'notice')
         details = alert.get('details') if isinstance(alert.get('details'), dict) else {}
@@ -160,9 +189,9 @@ class GatewayAlertSource:
         diagnostic = f"{alert.get('problem', '')} {alert.get('recommended_action', '')}".strip()
         if alert.get('kind') in ('task_failed', 'task_rejected', 'task_crashed', 'device_task_failed'):
             speech = _failure_speech(alert, details)
-            ids = [f'{key}={details[key]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id') if details.get(key)]
+            ids = [f'{key}={str(details[key])[:80]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id') if details.get(key)]
             if alert.get('task_id') and str(alert['task_id']) not in diagnostic:
-                ids.insert(0, f"task_id={alert['task_id']}")
+                ids.insert(0, f"task_id={str(alert['task_id'])[:80]}")
             if ids:
                 diagnostic += ' ' + ' '.join(ids)
         elif alert.get('kind') == 'worker_silent':

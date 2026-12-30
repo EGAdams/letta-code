@@ -150,3 +150,40 @@ def test_a_card_about_a_request_names_it_so_a_repair_can_be_joined_to_its_owner(
     alert = {'alert_id': 'al_1', 'kind': 'request_stalled', 'problem': 'p', 'details': {'request_id': 'rq_abc123'}}
     assert GatewayAlertSource._card(alert)['request_id'] == 'rq_abc123'
     assert 'request_id' not in GatewayAlertSource._card({**alert, 'details': {}})
+
+
+def _failed(**details):
+    alert = dict(alert_id='a', kind='task_failed', task_id='t_1234567890abcdef',
+                 details=dict(dict(operation='inspect', agent='codex', machine='lab'), **details))
+    return GatewayAlertSource._card(alert)['speech']
+
+
+def test_the_words_of_an_error_are_never_spoken():
+    for error in ('password=FAKE-ONE for the database', 'sk-FAKEFAKEFAKE was refused', 'dear Ann, about the loan',
+                  'https://user:FAKE-ONE@example.test/ failed', 'timed out with password=FAKE-ONE'):
+        speech = _failed(error=error)
+        assert not any(word in speech for word in ('FAKE', 'Ann', 'loan', 'user', 'password'))
+    assert 'Reason see the dashboard.' in _failed(error='dear Ann, about the loan')
+    assert 'Reason timed out.' in _failed(error='timed out with password=FAKE-ONE')
+
+
+def test_a_private_agents_failure_gives_no_title_and_no_reason():
+    speech = _failed(agent='yolanda', operation='send', task_name='Letter to Ann', request_title='The loan',
+                     error='timed out writing to Ann')
+    assert speech == 'Bridge, send failed. Agent yolanda, host lab. Reason withheld. Task ID ending abcdef.'
+
+
+def test_a_title_that_holds_more_than_a_title_falls_back_to_the_operation():
+    assert _failed(task_name='Tidy the notes').startswith('Bridge, Tidy the notes failed.')
+    for title in ('login key=FAKE', 'call 5551234 now', 'ann@example.test', 'A' * 30):
+        assert _failed(task_name=title).startswith('Bridge, inspect failed.')
+
+
+def test_names_ids_and_odd_kinds():
+    silent = dict(alert_id='b', kind='worker_silent', details={'worker': "Worker 'adw-n8n-bridge' (one lane)"})
+    assert GatewayAlertSource._card(silent)['speech'] == "Bridge, Worker 'adw-n8n-bridge' stopped checking in."
+    long = dict(alert_id='c', kind='task_failed', details={'adw_id': 'x' * 50_000})
+    assert len(GatewayAlertSource._card(long)['spoken']) < 200
+    assert GatewayAlertSource._card(dict(alert_id='d', kind=['task_failed']))['speech']
+    refused = dict(alert_id='e', kind='task_rejected', details=dict(operation='inspect', error='refused by the worker: no'))
+    assert GatewayAlertSource._card(refused)['speech'].count('refused') == 1

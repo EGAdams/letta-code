@@ -251,6 +251,49 @@ describe("ReceptionistFailureAlert", () => {
     expect(reload.notified).toHaveLength(0);
   });
 
+  test("a task announced as stuck is announced again when it fails, once", async () => {
+    const saved = new Map();
+    const storage = {
+      getItem: (k) => saved.get(k) ?? null,
+      setItem: (k, v) => saved.set(k, v),
+    };
+    const stuck = {
+      id: "q1",
+      agent: "bridge",
+      task_id: "t_1234567890ab",
+      kind: "task_queued_too_long",
+      title: "stuck",
+      spoken: "stuck",
+      speech: "It is stuck.",
+    };
+    const failed = {
+      ...stuck,
+      id: "f1",
+      kind: "task_failed",
+      title: "failed",
+      spoken: "failed",
+      speech: "It failed.",
+    };
+    const t = setup({ ok: true, alerts: [stuck], errors: [] }, { storage });
+    await t.alert.poll();
+    await t.alert.poll();
+    t.set({ ok: true, alerts: [stuck, failed], errors: [] });
+    await t.alert.poll();
+    await t.alert.poll();
+    expect(t.spoken.map(([text]) => text)).toEqual([
+      "It is stuck.",
+      "It failed.",
+    ]);
+    expect(t.cards().length).toBe(1);
+    const reloaded = setup(
+      { ok: true, alerts: [failed], errors: [] },
+      { storage },
+    );
+    await reloaded.alert.poll();
+    expect(reloaded.spoken).toEqual([]);
+    expect(reloaded.cards().length).toBe(1);
+  });
+
   test("only a failure is red: a Bridge task that succeeded gets the calm card", async () => {
     const done = {
       id: "bridge-t_ok",

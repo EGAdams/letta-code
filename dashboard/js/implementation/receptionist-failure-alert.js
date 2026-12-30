@@ -65,7 +65,8 @@ export class ReceptionistFailureAlert {
     this._container = null;
     this._bar = null;
     this._barLabel = null;
-    this._hidden = new Set(); // unackable keys hidden on this page
+    this._hidden = new Set();
+    this._early = new Set(); // unackable keys hidden on this page
     this._modelOptionsPromise = null; // fetched once, shared by every card
   }
 
@@ -99,6 +100,7 @@ export class ReceptionistFailureAlert {
         actionable: alert.actionable !== false,
         needsOwner: alert.needs_owner || "",
         requestId: alert.request_id || "",
+        early: EARLY_KINDS.has(alert.kind),
       };
       const existing = live.get(key);
       if (existing) {
@@ -106,6 +108,12 @@ export class ReceptionistFailureAlert {
         existing.needsOwner ||= item.needsOwner;
         existing.requestId ||= item.requestId;
         if (item.outcome !== "succeeded") existing.outcome = item.outcome;
+        if (existing.early && !item.early) {
+          existing.title = item.title;
+          existing.text = item.text;
+          existing.speech = item.speech || existing.speech;
+          existing.early = false;
+        }
         if (severityRank(item.severity) > severityRank(existing.severity)) {
           existing.title = item.title;
           existing.text = item.text;
@@ -136,10 +144,20 @@ export class ReceptionistFailureAlert {
     }
     for (const key of this._hidden)
       if (!live.has(key)) this._hidden.delete(key);
+    for (const key of this._early) if (!live.has(key)) this._early.delete(key);
     for (const [key, alert] of live) {
+      if (this._early.has(key) && !alert.early) {
+        // The task was stuck and has now failed: that is news, even about a card already seen or put away.
+        this._removeCard(this._cards.get(key));
+        this._cards.delete(key);
+        this._hidden.delete(key);
+        this._early.delete(key);
+      }
       if (this._cards.has(key) || this._hidden.has(key)) continue;
+      if (alert.early) this._early.add(key);
       this._cards.set(key, this._card(key, alert));
-      if (this._firstHearing(key)) this._announce(alert);
+      if (this._firstHearing(alert.early ? `${key}:early` : key))
+        this._announce(alert);
     }
     this._syncBar();
   }
@@ -622,6 +640,13 @@ function minutes(ms) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
+/** Trouble with a task that has not ended. Its later failure is a separate thing to say. */
+const EARLY_KINDS = new Set([
+  "task_queued_too_long",
+  "task_running_too_long",
+  "task_worker_lost",
+  "task_retried",
+]);
 const HEARD_KEY = "receptionist-failure-alerts:heard";
 const LONG_TEXT = 180;
 const CLAMPED = {
