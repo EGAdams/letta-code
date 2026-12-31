@@ -3,6 +3,7 @@ import io
 import json
 import urllib.error
 
+import pytest
 import receptionist_alerts
 from receptionist_sidecar import ReceptionistAlertAckRequest, SidecarBridge
 
@@ -84,21 +85,81 @@ def test_default_sources_are_the_three_sidecars():
         'adw_tasks', 'bridge', 'cashy', 'factory', 'liz', 'sydney', 'toyota', 'yolanda']
 
 
-def test_no_agent_is_offered_where_none_could_help():
-    class Cards:
-        name = 'n'
+class _Holds:
+    def cleared(self, alert_keys):
+        self.over = alert_keys
 
-        def __init__(self, *cards):
-            self.cards = list(cards)
+    def __init__(self, reasons):
+        self.reasons, self.asked = reasons, None
 
-        def alerts(self):
-            return {'ok': True, 'alerts': self.cards}
+    def holds(self, texts, request_ids=None):
+        self.asked = texts
+        return {k: v for k, v in self.reasons.items() if k in texts}
 
-    found = receptionist_alerts.collect(
-        {'bridge': Cards({'id': 'al_1', 'spoken': 'stalled'}),
-         'adw_tasks': Cards({'id': 'a', 'task_id': 't_repair', 'spoken': 'failed'},
-                            {'id': 'b', 'task_id': 't_work', 'spoken': 'failed'})},
-        repairs={'t_repair'})['alerts']
-    assert [a.get('actionable', True) for a in found] == [False, False, True]
-    assert receptionist_alerts.OWNER_ONLY in found[0]['spoken']
-    assert receptionist_alerts.REPAIR_FAILED in found[1]['spoken']
+
+def test_collect_says_which_alerts_need_their_owner_and_keeps_them_listed():
+    bridges = {
+        'adw_tasks': _Fake('ADW', {'ok': True, 'alerts': [
+            {'id': 'x1', 'task_id': 't_1', 'spoken': 's', 'diagnostics': 'why'},
+            {'id': 'x2', 'task_id': 't_2', 'spoken': 'done', 'kind': 'task_completed'}]}),
+        'sydney': _Fake('Sydney', {'ok': True, 'alerts': [{'id': 'a1', 'spoken': 'plan failed'}]}),
+        'bridge': _Fake('Bridge', {'ok': False, 'reachable': True, 'alerts': [], 'error': 'timed out'}),
+    }
+    holds = _Holds({'task:t_1': 'a repair', 'task:t_2': 'never asked', 'bridge:unreadable': 'network'})
+    out = receptionist_alerts.collect(bridges, holds)
+    assert holds.asked == {'task:t_1': 'why', 'sydney:a1': 'plan failed', 'bridge:unreadable': 'timed out'}
+    assert [a.get('needs_owner') for a in out['alerts']] == ['a repair', None, None]
+    assert out['errors'][0]['needs_owner'] == 'network'
+    assert holds.over == ['adw_tasks:unreadable', 'sydney:unreadable']      # read fine, unlike the bridge
+
+
+@pytest.mark.parametrize('recipient', [
+    'the statement specialist', "Codex on Dad's computer", 'Cashy on Dad\u2019s computer', 'Shiori, Dad\u2019s librarian',
+    "Dad's Email", "Dad's authenticated email route"])
+def test_a_private_agents_display_name_withholds_its_words(recipient):
+    alert = {'id': 'a', 'task_id': 't_1', 'recipient': recipient, 'error': 'dear Ann', 'diagnostics': 'dear Ann',
+             'spoken': 'Task failed.', 'speech': 'Task failed.'}
+    out = receptionist_alerts.collect({'toyota': _Fake('Toyota', {'ok': True, 'alerts': [alert]})})
+    assert 'Ann' not in str(out)
+
+
+def test_alerts_still_show_when_the_repair_record_breaks():
+    class Broken(_Holds):
+        def holds(self, texts, request_ids=None):
+            raise TypeError('boom')
+    out = receptionist_alerts.collect({
+        'sydney': _Fake('Sydney', {'ok': True, 'alerts': [{'id': 'a1', 'spoken': 'plan failed'}]}),
+        'toyota': _Fake('Toyota', {'ok': False, 'reachable': True, 'alerts': [], 'error': 'PermissionError'})}, Broken({}))
+    assert out['alerts'][0]['spoken'] == 'plan failed' and out['errors']
+    assert out['alerts'][0]['needs_owner'] and out['errors'][0]['needs_owner']
+
+
+def test_a_receptionists_alert_withholds_a_private_recipients_error_and_credentials():
+    def one(recipient, error):
+        alert = {'id': 'a', 'task_id': 't_1', 'recipient': recipient, 'error': error, 'diagnostics': error,
+                 'spoken': 'Task failed.', 'speech': 'Task failed.'}
+        return receptionist_alerts.collect({'toyota': _Fake('Toyota', {'ok': True, 'alerts': [alert]})})['alerts'][0]
+    assert 'Ann' not in str(one('Yolanda', 'dear Ann')) and 't_1' in one('Yolanda', 'dear Ann')['diagnostics']
+    assert 'zz9' not in str(one('sonnet', 'https://me:zz9@host failed'))
+    assert one('sonnet', 'boom')['diagnostics'] == 'boom'
+    assert one('sonnet', 'boom')['speech'] == 'Task failed.'
+
+
+def test_collect_passes_the_request_an_alert_is_about():
+    class Asked(_Holds):
+        def holds(self, texts, request_ids=None):
+            self.request_ids = request_ids
+            return {}
+    asked = Asked({})
+    receptionist_alerts.collect({'bridge': _Fake('B', {'ok': True, 'alerts': [
+        {'id': 'al_1', 'spoken': 's', 'request_id': 'rq_1'}, {'id': 'al_2', 'spoken': 's'}]})}, asked)
+    assert asked.request_ids == {'bridge:al_1': 'rq_1'}
+
+
+def test_a_bridge_alert_is_for_its_owner_and_keeps_its_words():
+    out = receptionist_alerts.collect({
+        'bridge': _Fake('Bridge', {'ok': True, 'alerts': [{'id': 'al_1', 'spoken': 'stalled'}]}),
+        'sydney': _Fake('Sydney', {'ok': True, 'alerts': [{'id': 'a1', 'spoken': 'plan failed'}]})})
+    bridge, sydney = out['alerts']
+    assert bridge['needs_owner'] == receptionist_alerts.OWNER_ONLY and bridge['spoken'] == 'stalled'
+    assert 'needs_owner' not in sydney

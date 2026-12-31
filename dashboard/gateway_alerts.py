@@ -22,6 +22,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from alert_text import alert_text, where_to_read
 from monitoring import request_privacy
 
 DEFAULT_URL = 'https://bridge.americansjewelry.com/api/agent-bridge/v1'
@@ -46,29 +47,97 @@ KIND_TITLES = {
 }
 
 
-def _brief(value: Any, limit: int = 40) -> str:
-    if not isinstance(value, str):
-        return ''
-    line = ' '.join(value.strip().split('\n', 1)[0].split())
-    line = re.sub(r'\b(?:t_|rq_|adw[-_]|n8n[-_])\S+|\b[0-9a-f]{12,}\b', 'ID', line, flags=re.I)
-    return line if len(line) <= limit else line[:limit].rpartition(' ')[0] or line[:limit]
+#: Alerts that quote nobody's work, so there is no agent to name.
+BRIDGE_KINDS = request_privacy.SYSTEM_KINDS | {'status_loop'}
+
+
+#: What a failure is called out loud. The error itself is free text that may hold a credential or somebody's
+#: private words, and speech goes to an online voice service, so only these fixed phrases are ever spoken.
+SPOKEN_REASONS = tuple((re.compile(pattern, re.I), phrase) for pattern, phrase in (
+    (r"\blease\b.*\b(expired|lost)|\blost (its|the) (lease|worker)\b", "lease expired"),
+    (r"\busage limit|\brate limit|\bquota\b", "usage limit reached"),
+    (r"\btimed? ?out\b|\btimeout\b", "timed out"),
+    (r"\bunauthori[sz]ed\b|\bsign.?in\b|\blog.?in\b|\bauthentication\b|\b401\b", "sign-in problem"),
+    (r"\bpermission denied\b|\bforbidden\b|\bnot allowed\b|\b403\b", "permission denied"),
+    (r"\bnetwork is unreachable\b|\bconnection (refused|reset)\b|\bname resolution\b", "network problem"),
+    (r"^\W*blocked\b", "blocked, waiting for someone"),
+    (r"\bwithout changes\b|\bno.changes\b", "finished without changes"),
+))
+
+
+KEY_SHAPED = re.compile(r'^(sk|pk|gh[a-z]|xox[a-z]|AKIA)[-_A-Z0-9]|(?=\w*\d)(?=\w*[A-Za-z])\w{16,}')
+
+
+def _label(value: Any, words: int = 1) -> str:
+    """An agent, operation, worker or computer name: a word or two, never a sentence and nothing shaped like a key."""
+    named = isinstance(value, str) and len(value) <= 40 and re.fullmatch(
+        r'[A-Za-z][\w.-]*(?: [A-Za-z][\w.-]*){0,%d}' % (words - 1), value)
+    return value if named and not KEY_SHAPED.search(value) else ''
+
+
+def _spoken_reason(error: Any) -> str:
+    if not isinstance(error, str) or not error.strip() or error.strip() == 'no reason recorded':
+        return 'unknown'
+    return next((phrase for pattern, phrase in SPOKEN_REASONS if pattern.search(error[:400])), 'see the dashboard')
 
 
 def _failure_speech(alert: dict, details: dict) -> str:
-    name = next((text for key in ('task_name', 'request_title', 'operation')
-                 if (text := _brief(details.get(key)))), 'unnamed task')
-    agent = _brief(details.get('agent')) or 'unknown'
-    host = _brief(details.get('machine')) or _brief(details.get('host'))
-    if not host or host == 'an unrecorded worker':
-        host = 'unknown'
-    reason = _brief(details.get('error'), 72)
-    if not reason or reason == 'no reason recorded':
-        reason = 'unknown'
+    """Names and a fixed reason. A task's title is somebody's free text, so it is on the card and not in the voice."""
+    agent, operation = _label(details.get('agent')), _label(details.get('operation'))
+    private = request_privacy.is_private_agent(details.get('agent'))
+    host = _label(details.get('machine'), 2) or _label(details.get('host'), 2) or 'unknown'
     match = re.fullmatch(r't_([0-9a-f]{6,24})', str(alert.get('task_id')))
     suffix = match[1][-6:] if match else 'unknown'
-    outcome = 'refused' if alert['kind'] == 'task_rejected' else 'failed'
-    return (f'Bridge, {name} {outcome}. Agent {agent}, host {host}. '
-            f'Reason {reason.rstrip(".")}. Task ID ending {suffix}.')
+    refused = alert['kind'] == 'task_rejected'
+    reason = 'withheld' if private else _spoken_reason(details.get('error'))
+    said = '' if refused and reason == 'see the dashboard' else f'Reason {reason}. '
+    return (f"Bridge, {operation or 'a task'} {'refused' if refused else 'failed'}. Agent {agent or 'unknown'}, host {host}. "
+            f'{said}Task ID ending {suffix}.')
+
+
+def _open_requests(payload: dict) -> dict[str, dict]:
+    """The reply's open requests by id. One whose steps cannot be read is left out, so it counts as unknown."""
+    requests = payload.get('requests')
+    return {row['request_id']: row for row in _rows(requests.get('open') if isinstance(requests, dict) else None)
+            if isinstance(row.get('request_id'), str)
+            and all(isinstance(row.get(key), list) and all(isinstance(part, dict) and part.get('agent') for part in row[key])
+                    for key in ('deliverables', 'child_tasks'))}
+
+
+def _withheld(alert: dict, details: dict, requests: dict[str, dict]) -> str:
+    """Why the words of an alert about a request may not be shown, or ''. A step's error becomes the request's
+    blocker while the alert names only the client, so the request itself says whose words these may be."""
+    if not details.get('request_id') and not alert['kind'].startswith('request_'):
+        return ''
+    if alert['kind'] in BRIDGE_KINDS or alert.get('problem') == request_privacy.WITHHELD:
+        return ''
+    request = requests.get(str(details.get('request_id')))
+    if request is None:
+        return 'What it waits for is withheld here: the Bridge did not say whose work is in this request.'
+    if request_privacy.names_private_agent(request):
+        return 'What it waits for is withheld here: private work is part of this request.'
+    return ''
+
+
+def _shown(alert: dict, details: dict, requests: dict[str, dict]) -> tuple[str, str]:
+    """(card text, prompt text) for one alert. The gateway's advice is its own wording; the problem quotes the work."""
+    withheld = _withheld(alert, details, requests)
+    if withheld:
+        withheld = f"{withheld} {where_to_read(alert.get('task_id'), details.get('request_id'))}"
+        return withheld, withheld
+    problem, action = str(alert.get('problem') or ''), str(alert.get('recommended_action') or '')
+    waiting = re.findall(r'\(waiting on ([^)]+)\)', problem)
+    agents = [details.get('agent'), details.get('responsible'), *waiting]
+    if alert['kind'] in BRIDGE_KINDS:
+        agents = None
+    where = where_to_read(alert.get('task_id'), details.get('request_id'))
+    problem, prompt = alert_text(agents, problem, where)
+    # A stalled request's advice repeats its blocker, so it is checked too.
+    advice, prompt_advice = alert_text(agents, action, where) if action else ('', '')
+    if prompt != problem or any(request_privacy.is_private_agent(agent) for agent in agents or []):
+        prompt_advice = ''
+        advice = '' if prompt == problem else advice
+    return f'{problem} {advice}'.strip(), f'{prompt} {prompt_advice}'.strip()
 
 
 def _rows(value: Any) -> list[dict]:
@@ -110,7 +179,8 @@ class GatewayAlertSource:
             return {'ok': False, 'reachable': True, 'alerts': [], 'error': f'{type(exc).__name__}'}
         if not isinstance(payload, dict) or not isinstance(payload.get('alerts'), list):
             return {'ok': False, 'reachable': True, 'alerts': [], 'error': 'malformed gateway alerts reply'}
-        cards = [self._card(request_privacy.shield_alert(a)) for a in payload['alerts']
+        requests = _open_requests(payload)
+        cards = [self._card(request_privacy.shield_alert(a), requests) for a in payload['alerts']
                  if isinstance(a, dict) and a.get('alert_id') and not a.get('acknowledged')]
         return {'ok': True, 'reachable': True, 'alerts': cards}
 
@@ -150,24 +220,28 @@ class GatewayAlertSource:
         return out
 
     @staticmethod
-    def _card(alert: dict) -> dict[str, Any]:
+    def _card(alert: dict, requests: dict[str, dict] | None = None) -> dict[str, Any]:
+        alert = {**alert, 'kind': str(alert.get('kind'))}
         what = KIND_TITLES.get(str(alert.get('kind')), 'something needs attention')
         severity = str(alert.get('severity') or 'notice')
         details = alert.get('details') if isinstance(alert.get('details'), dict) else {}
         subject = details.get('request_id') or alert.get('task_id') or ''
         short_id = re.fullmatch(r'(rq|t)_([0-9a-f]{6,24})', str(subject))
         speech = f'Bridge alert: {what}.'
-        diagnostic = f"{alert.get('problem', '')} {alert.get('recommended_action', '')}".strip()
+        diagnostic, prompt_text = _shown(alert, details, requests or {})
         if alert.get('kind') in ('task_failed', 'task_rejected', 'task_crashed', 'device_task_failed'):
             speech = _failure_speech(alert, details)
-            ids = [f'{key}={details[key]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id') if details.get(key)]
+            ids = [f'{key}={str(details[key])[:80]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id')
+                   if re.fullmatch(r'[\w.:-]+', str(details.get(key) or ''))]
             if alert.get('task_id') and str(alert['task_id']) not in diagnostic:
-                ids.insert(0, f"task_id={alert['task_id']}")
+                ids.insert(0, f"task_id={str(alert['task_id'])[:80]}")
             if ids:
                 diagnostic += ' ' + ' '.join(ids)
+                prompt_text += ' ' + ' '.join(ids)
         elif alert.get('kind') == 'worker_silent':
-            worker = _brief(details.get('worker')) or 'Unknown worker'
-            speech = f"Bridge, {worker.split(' (')[0]} stopped checking in."
+            quoted = re.match(r"Worker '([^']*)'", str(details.get('worker')))
+            worker = _label(quoted[1]) if quoted else ''
+            speech = f"Bridge, {f'worker {worker}' if worker else 'a worker'} stopped checking in."
         elif short_id:
             label = 'Request' if short_id[1] == 'rq' else 'Task'
             spoken_id = f'{label} {short_id[2][:6]}'
@@ -180,7 +254,9 @@ class GatewayAlertSource:
                 'severity': severity,
                 'title': f'Star Trek Bridge: {what}' + ('' if severity == 'notice' else f' ({severity.upper()})'),
                 'speech': speech,
-                'spoken': diagnostic}
+                'spoken': diagnostic,
+                **({'prompt_text': prompt_text} if prompt_text != diagnostic else {}),
+                **({'request_id': details['request_id']} if details.get('request_id') else {})}
 
     def acknowledge_alerts(self, ids: list[str] | None, timeout: float = 8,
                            opener=urllib.request.urlopen) -> dict[str, Any]:

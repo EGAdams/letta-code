@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from monitoring import agent_availability
 from monitoring import agent_progress as board_builder
 from monitoring import agent_progress_sources as sources
+from monitoring import supervisor_health
 from monitoring import task_truth
 from monitoring import worker_activity
 
@@ -29,6 +30,38 @@ STATE_PATH = Path(os.path.expanduser('~/.cache/agent_bridge/agent_progress_assig
 #: Dad's agents are reserved for Dad's own connection (account isolation).
 ASSIGNABLE = {'claude-opus', 'claude-sonnet', 'codex', 'codex-writer', 'sheila'}
 KEPT_ASSIGNMENTS = 100
+
+
+def _cashy_bati_name(names) -> str | None:
+    """Return only the registered Cashy BATI identity, never a substring match."""
+    for name in names:
+        normalized = str(name or '').strip().lower().replace('_', '-').replace(' ', '-')
+        if normalized == 'cashy-bati':
+            return str(name)
+    return None
+
+
+def _supervisors(health: dict, adw: dict, agents: list | None, local: list) -> list[dict]:
+    """What is known of each supervisor. One that nothing reports on is listed as unknown, not left out."""
+    rows = {row.get('machine'): row for row in health.get('machines') or []}
+    unread = {'reason': health.get('reason') or 'No status has been read yet.'}
+    out = [{**(rows.get(machine) or unread), 'name': f'supervisor:{machine}', 'machine': machine,
+            'label': f'{supervisor_health.LABELS.get(machine, machine)} supervisor', 'role': 'Machine supervisor',
+            'read_at': health.get('fetched_at') if machine in rows else None, 'source': 'machine supervisor health'}
+           for machine in supervisor_health.MACHINES]
+    out.append({'name': 'supervisor:request', 'label': 'Request supervisor', 'role': 'Request/queue supervisor',
+                'reason': 'Nothing reports to this page what it is doing.', 'source': 'none'})
+    current = bool(adw.get('available')) and not adw.get('stale')
+    out.append({'name': 'supervisor:adw', 'label': 'ADW supervisor', 'role': 'ADW orchestration supervisor',
+                'machine': 'SQMC', 'read_at': adw.get('heartbeat_at') if current else None, 'source': 'ADW supervisor feed',
+                **({'colour': 'green', 'awake': False, 'line': 'Its heartbeat is current. It watches tasks and reports none of its own.'}
+                   if current else {'colour': 'yellow', 'reason': adw.get('reason') or 'Its state could not be read.'})})
+    if _cashy_bati_name(board_builder.listed_names(agents, local)) is None:   # registered, it has an agent card
+        out.append({'name': 'agent:bati-cash', 'label': 'Bati Cash / Cashy BATI', 'role': 'Bati Cash', 'machine': 'BATI',
+                    'reason': 'Bati Cash/Cashy BATI is not registered; telemetry is unavailable.' if agents is not None else
+                    'The agent registry could not be read, so whether it is registered is not known.',
+                    'source': 'registry and local discovery'})
+    return out
 
 
 class Assignment(BaseModel):
@@ -44,6 +77,8 @@ class Assignment(BaseModel):
 
 def refusal_for(agent: dict | None) -> str:
     """Why this agent cannot be assigned from the dashboard; '' when it can."""
+    if agent and agent.get('supervisor'):
+        return 'This card only reports status. It takes no tasks from this page.'
     if agent is None or not agent.get('on_bridge'):
         return 'Not reachable through the Bridge.'
     if agent['name'].startswith('dad-'):
@@ -58,7 +93,8 @@ class AgentProgressService:
                  state_path: Path = STATE_PATH, clock=time.time,
                  ledger=worker_activity._snapshot, supervisor=worker_activity._escalation,
                  local_agents=sources.local_registry, machines=sources.machine_registry,
-                 opener=urllib.request.urlopen, availability=lambda _cards: {}):
+                 opener=urllib.request.urlopen, availability=lambda _cards: {},
+                 health=lambda: supervisor_health.payload(wait=False)):
         self._gateway = gateway
         self._reader = reader
         self._state_path = state_path
@@ -69,6 +105,7 @@ class AgentProgressService:
         self._machines = machines
         self._opener = opener
         self._availability = availability
+        self._health = health
         self._lock = threading.Lock()
 
     def _rows(self) -> list | None:
@@ -78,8 +115,10 @@ class AgentProgressService:
     def _inputs(self) -> board_builder.Inputs:
         local = self._local_agents()
         read = {name: self._gateway.read(name) for name in sources.GATEWAY_SOURCES}
-        return board_builder.Inputs(ledger=self._rows(), supervisor=self._supervisor(),
+        adw = self._supervisor()
+        return board_builder.Inputs(ledger=self._rows(), supervisor=adw,
                                     local_agents=local, machines=self._machines(),
+                                    supervisors=_supervisors(self._health(), adw, read['agents'].get('value'), local),
                                     availability=self._availability(local), **read)
 
     def board(self) -> dict:
@@ -94,7 +133,8 @@ class AgentProgressService:
             since = float(after or 0)
         except ValueError:
             since = 0.0
-        return board_builder.console(self._rows(), self._gateway.read('failures').get('value') or [], agent, since)
+        listed = board_builder.listed_names(self._gateway.read('agents').get('value'), self._local_agents())
+        return board_builder.console(self._rows(), self._gateway.read('failures').get('value') or [], agent, since, listed=listed)
 
     def _load(self) -> list:
         value = sources.read_json(self._state_path)

@@ -156,3 +156,34 @@ def test_entries_missing_a_task_id_are_skipped(tmp_path):
 def test_collect_tags_adw_task_cards_with_the_source_name(tmp_path):
     out = receptionist_alerts.collect({'adw_tasks': _source(tmp_path, [STALL])})
     assert [(a['agent'], a['name']) for a in out['alerts']] == [('adw_tasks', 'ADW Supervisor')]
+
+
+def _failed(tmp_path, **failure):
+    alert = {**FAILURE, 'failure': {**FAILURE['failure'], **failure}}
+    return _source(tmp_path, [alert]).alerts()['alerts'][0]['diagnostics']
+
+
+def test_a_failed_task_card_carries_the_real_reason_not_only_the_advice(tmp_path):
+    assert _failed(tmp_path, agent='codex', operation='inspect') == (
+        'codex inspect ended failed: boom Read the full error with get_agent_task_result (t_2).')
+    assert 'no reason was recorded' in _failed(tmp_path, error=None)
+
+
+def test_the_reason_withholds_credentials_and_private_agents_words(tmp_path):
+    assert 'hunter22' not in _failed(tmp_path, agent='codex', error='login failed: password=hunter22')
+    assert 'a private letter' not in _failed(tmp_path, agent='dad-email', error='a private letter')
+
+
+def test_a_private_or_unnamed_agents_error_stays_out_of_the_prompt_and_says_where_to_read_it(tmp_path):
+    for agent in ('Yolanda', 'Dad Email', 'DAD-EMAIL'):
+        text = _failed(tmp_path, agent=agent, error='dear Ann')
+        assert 'Ann' not in text and 't_2' in text and 'get_agent_task_result' in text
+    alert = {**FAILURE, 'failure': {**FAILURE['failure'], 'error': 'dear Ann'}}
+    card = _source(tmp_path, [alert]).alerts()['alerts'][0]
+    assert 'dear Ann' in card['diagnostics']                       # EG may see it
+    assert 'Ann' not in card['prompt_text'] and 't_2' in card['prompt_text']   # a coding agent may not
+
+
+def test_unreadable_telemetry_text_is_redacted(tmp_path):
+    alert = {**UNREADABLE, 'observation_error': 'could not open https://user:hunter22@host/x'}
+    assert 'hunter22' not in _source(tmp_path, [alert]).alerts()['alerts'][0]['spoken']

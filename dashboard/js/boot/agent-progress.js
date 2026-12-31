@@ -88,7 +88,9 @@ export function createAgentProgress({
       part("summary").innerHTML = renderSummary(board.summary);
       part("sources").innerHTML = renderSources(board);
       part("assignments").innerHTML = renderAssignments(board.assignments);
-      part("other-count").textContent = String(board.other_blocked?.length ?? "unknown");
+      part("other-count").textContent = String(
+        board.other_blocked?.length ?? "unknown",
+      );
       part("other").innerHTML = renderOtherBlocked(board.other_blocked);
       board.agents.forEach((card, index) => {
         const nodes = cards.get(card.name) || this.create(card);
@@ -117,7 +119,7 @@ export function createAgentProgress({
         cards.delete(name);
       }
       this.applyFilters();
-      this.fillMachines(board.agents);
+      this.fillMachines(board.agents.filter((a) => !a.supervisor));
     },
 
     // Nothing old may stay green: until a refresh succeeds, states are unknown.
@@ -128,6 +130,7 @@ export function createAgentProgress({
           ...nodes.card,
           status: "unknown",
           color: "gray",
+          awake: null,
         });
       }
     },
@@ -185,7 +188,9 @@ export function createAgentProgress({
         if (nodes.pre.textContent === text) return;
         const top = nodes.pre.scrollTop;
         nodes.pre.textContent = text;
-        nodes.pre.scrollTop = nodes.follow.checked ? nodes.pre.scrollHeight : top;
+        nodes.pre.scrollTop = nodes.follow.checked
+          ? nodes.pre.scrollHeight
+          : top;
       } catch (error) {
         nodes.pre.textContent = `${consoleText(nodes.lines)}\n(console could not be refreshed: ${error.message})`;
       } finally {

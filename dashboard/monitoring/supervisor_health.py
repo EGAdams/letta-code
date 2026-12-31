@@ -48,6 +48,11 @@ def _last_json(text: str) -> dict | None:
     return None
 
 
+def _count(value) -> int | None:
+    """A count the read gave, or None: one it left out is not zero."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def read_one(machine: str, runner=subprocess.run) -> dict:
     """One machine's status read, reduced to what the panel shows. Never raises."""
     base = {"machine": machine, "label": LABELS.get(machine, machine)}
@@ -71,10 +76,14 @@ def read_one(machine: str, runner=subprocess.run) -> dict:
     watchdog = data.get("watchdog") or {}
     return dict(base, colour=colour, line=str(said.get("line", "")), reasons=reasons,
                 state=data.get("state") or said.get("state") or "",
+                # Whether her run lock is held: the only evidence of work in this read. `state` is the read's own.
+                awake=data["supervisor_awake"] if isinstance(data.get("supervisor_awake"), bool) else None,
+                # "unreachable" also covers a read that failed on a machine that answered, so it needs this mark.
+                offline=data.get("connection_failed") is True,
                 failing=list(data.get("failing") or []),
-                queued_todos=int(data.get("queued_todos") or 0),
-                outbox=int(data.get("outbox") or 0),
-                held_mail=int(data.get("held_mail") or 0),
+                queued_todos=_count(data.get("queued_todos")),
+                outbox=_count(data.get("outbox")),
+                held_mail=_count(data.get("held_mail")),
                 watchdog_last_run=watchdog.get("last_run"))
 
 

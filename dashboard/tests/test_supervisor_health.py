@@ -1,7 +1,7 @@
 import json
 import subprocess
 
-from monitoring import supervisor_health
+from monitoring import agent_progress, supervisor_health
 
 
 class Done:
@@ -71,3 +71,34 @@ def test_the_cache_answers_without_reading_again(monkeypatch):
     assert len(calls) == 4
     supervisor_health.payload(now=supervisor_health._cache["at"] + 61, runner=runner, wait=True)
     assert len(calls) == 8
+
+
+def test_only_the_run_lock_says_she_is_working():
+    """`state` "completed" is the read's own state, and a health colour says nothing about work."""
+    said = {"BATI": status("yellow", ["sheila failing"], state="completed", supervisor_awake=False),
+            "SQMC": status("yellow", ["the supervisor is working"], state="completed", supervisor_awake=True),
+            "R46": status("yellow", ["1 mails held"], state="completed"),
+            "DAD": status("green", ["every check passing"], supervisor_awake="yes")}
+    rows = {r["machine"]: r for r in supervisor_health.read_all(answering(said))["machines"]}
+    assert [rows[m]["awake"] for m in supervisor_health.MACHINES] == [False, True, None, None]
+
+
+def card_of(said):
+    row = supervisor_health.read_one("BATI", answering({"BATI": said}))
+    return row, agent_progress._supervisor_card({**row, "name": "supervisor:BATI", "read_at": 1000.0}, 1010.0)
+
+
+def test_a_count_the_read_left_out_is_unknown_and_not_zero():
+    row, card = card_of(status("green", ["every check passing"], supervisor_awake=False))
+    assert (row["queued_todos"], row["outbox"], row["held_mail"], card["queued_todos"]) == (None, None, None, None)
+    row, card = card_of(status("green", ["every check passing"], queued_todos=0, outbox=0, held_mail=0))
+    assert (row["queued_todos"], row["outbox"], row["held_mail"], card["queued_todos"]) == (0, 0, 0, 0)
+
+
+def test_only_a_marked_connection_failure_is_offline():
+    unreachable = status("red", ["the machine does not answer"], state="unreachable")
+    assert card_of(unreachable)[1]["status"] == "unknown", "an older supervisor does not say which failure it was"
+    unreachable["data"]["connection_failed"] = False
+    assert card_of(unreachable)[1]["status"] == "unknown"
+    unreachable["data"]["connection_failed"] = True
+    assert card_of(unreachable)[1]["status"] == "offline"

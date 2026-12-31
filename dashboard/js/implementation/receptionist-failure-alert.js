@@ -66,6 +66,7 @@ export class ReceptionistFailureAlert {
     this._bar = null;
     this._barLabel = null;
     this._hidden = new Set(); // unackable keys hidden on this page
+    this._early = new Set(); // keys whose card is about a task that has not ended
     this._modelOptionsPromise = null; // fetched once, shared by every card
   }
 
@@ -93,21 +94,39 @@ export class ReceptionistFailureAlert {
         title: alert.title || `${alert.name || alert.agent}: a task failed`,
         text:
           alert.diagnostics || alert.spoken || alert.error || "A task failed.",
+        promptText: alert.prompt_text || "",
+        name: alert.name || alert.agent,
         speech: alert.speech,
         severity: alert.severity || "notice",
         outcome: alert.outcome || "",
         actionable: alert.actionable !== false,
+        needsOwner: alert.needs_owner || "",
+        requestId: alert.request_id || "",
+        early: EARLY_KINDS.has(alert.kind),
       };
       const existing = live.get(key);
       if (existing) {
         existing.sources.push(item);
+        existing.needsOwner ||= item.needsOwner;
+        existing.requestId ||= item.requestId;
         if (item.outcome !== "succeeded") existing.outcome = item.outcome;
-        if (severityRank(item.severity) > severityRank(existing.severity)) {
+        if (existing.early && !item.early) {
           existing.title = item.title;
           existing.text = item.text;
+          existing.promptText = item.promptText;
           existing.speech = item.speech || existing.speech;
+          existing.early = false;
+        }
+        if (severityRank(item.severity) > severityRank(existing.severity)) {
           existing.severity = item.severity;
-          existing.actionable = item.actionable;
+          if (existing.early || !item.early) {
+            // Once a task has failed, an older "it is stuck" no longer describes it, however severe.
+            existing.title = item.title;
+            existing.text = item.text;
+            existing.promptText = item.promptText;
+            existing.speech = item.speech || existing.speech;
+            existing.actionable = item.actionable;
+          }
         }
       } else {
         live.set(key, { ...item, sources: [item] });
@@ -116,10 +135,12 @@ export class ReceptionistFailureAlert {
     for (const err of payload?.errors || []) {
       live.set(`${err.agent}:unreadable`, {
         agent: err.agent,
+        name: err.name || err.agent,
         ids: null,
         title: `${err.name || err.agent} can't read her failure alerts`,
         text: err.error || "unknown error",
         ackable: false,
+        needsOwner: err.needs_owner || "",
         sources: [],
       });
     }
@@ -131,10 +152,26 @@ export class ReceptionistFailureAlert {
     }
     for (const key of this._hidden)
       if (!live.has(key)) this._hidden.delete(key);
+    for (const key of this._early) if (!live.has(key)) this._early.delete(key);
     for (const [key, alert] of live) {
+      if (this._early.has(key) && !alert.early) {
+        // The task was stuck and has now failed: that is news, even about a card already seen or put away.
+        this._removeCard(this._cards.get(key));
+        this._cards.delete(key);
+        this._hidden.delete(key);
+        this._early.delete(key);
+      }
+      const shown = this._cards.get(key);
+      if (shown && shown._alert.needsOwner !== alert.needsOwner) {
+        // Who has to act has changed. Same alert, so it is redrawn and not said again.
+        this._removeCard(shown);
+        this._cards.set(key, this._card(key, alert));
+      }
       if (this._cards.has(key) || this._hidden.has(key)) continue;
+      if (alert.early) this._early.add(key);
       this._cards.set(key, this._card(key, alert));
-      if (this._firstHearing(key)) this._announce(alert);
+      if (this._firstHearing(alert.early ? `${key}:early` : key))
+        this._announce(alert);
     }
     this._syncBar();
   }
@@ -189,10 +226,7 @@ export class ReceptionistFailureAlert {
 
   _announce(alert) {
     try {
-      this._speech?.speak?.(
-        alert.speech || `${alert.title}. ${alert.text}`,
-        alert.agent,
-      );
+      this._speech?.speak?.(alert.speech || plainSpeech(alert), alert.agent);
     } catch {
       // speech is a courtesy; the card is the record
     }
@@ -350,8 +384,13 @@ export class ReceptionistFailureAlert {
       ack.addEventListener("click", () => this.acknowledge(key, alert));
       card.appendChild(ack);
     }
+    // A failed repair or a network outage stays red, and says who has to act.
     if (tone.name === "failed")
-      card.appendChild(this._executeBlock(key, alert, tone));
+      card.appendChild(
+        alert.needsOwner
+          ? this._ownerNote(alert.needsOwner)
+          : this._executeBlock(key, alert, tone),
+      );
     if (long) {
       const more = this._doc.createElement("button");
       more.type = "button";
@@ -399,6 +438,15 @@ export class ReceptionistFailureAlert {
     card.appendChild(close);
     this._box().appendChild(card);
     return card;
+  }
+
+  /** In place of "Execute agent": why no coding agent is offered for this alert. */
+  _ownerNote(reason) {
+    const note = this._doc.createElement("div");
+    note.className = "receptionist-failure-alert-owner";
+    Object.assign(note.style, { marginTop: "8px", fontWeight: "600" });
+    note.textContent = `Needs its owner. ${reason}`;
+    return note;
   }
 
   /**
@@ -513,14 +561,25 @@ export class ReceptionistFailureAlert {
     const prompt = promptBox.value;
     let response;
     try {
-      response = await this._http.postJSON("/api/alert-remediation/dispatch", {
+      const url = "/api/alert-remediation/dispatch";
+      const body = {
         alert_key: key,
         model_id: modelSelect.value,
         prompt,
         title: alert.title || "",
         agent: alert.agent || "",
         task_id: (alert.ids || [])[0] || "",
-      });
+      };
+      response = alert.requestId
+        ? await this._http
+            .postJSON(url, { ...body, request_id: alert.requestId })
+            .catch((err) => {
+              // A server rolled back to before request_id refuses the body, so nothing was sent.
+              if (!/^HTTP 400\b[\s\S]*request_id/.test(err?.message || ""))
+                throw err;
+              return this._http.postJSON(url, body);
+            })
+        : await this._http.postJSON(url, body);
     } catch (err) {
       status.textContent = `Could not reach the dashboard to dispatch (${err?.message || err}). Copy the prompt below instead.`;
       execute.disabled = false;
@@ -538,6 +597,8 @@ export class ReceptionistFailureAlert {
         this._now(),
         execute,
       );
+    } else if (response?.needs_owner) {
+      status.textContent = `Needs its owner. ${response.detail || response.error}`; // stays disabled
     } else {
       status.textContent = `Not executed: ${response?.detail || response?.error || "the agent could not be dispatched"}. Copy the prompt below instead.`;
       execute.disabled = false;
@@ -570,10 +631,11 @@ export class ReceptionistFailureAlert {
       }
       const since = minutes(this._now() - startedAt);
       if (live?.ok && live.terminal) {
-        execute.disabled = live.succeeded === true; // a task that died may be tried again
+        // a task that died may be tried again, until the server says its owner must act
+        execute.disabled = live.succeeded === true || Boolean(live.needs_owner);
         status.textContent = live.succeeded
           ? `Completed — task ${taskId} succeeded after ${since}.${live.summary ? ` ${live.summary}` : ""}`
-          : `Agent task ${taskId} ended ${live.state}${live.detail ? `: ${live.detail}` : ""}.`;
+          : `Agent task ${taskId} ended ${live.state}${live.detail ? `: ${live.detail}` : ""}.${live.needs_owner ? ` Needs its owner. ${live.needs_owner}` : ""}`;
         return;
       }
       if (live?.ok) {
@@ -602,6 +664,30 @@ function minutes(ms) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
+/** Trouble with a task that has not ended. Its later failure is a separate thing to say. */
+const EARLY_KINDS = new Set([
+  "task_queued_too_long",
+  "task_running_too_long",
+  "task_worker_lost",
+  "task_retried",
+  // the ADW supervisor's own steps before a task has ended
+  "task_warn",
+  "task_recommend",
+  "task_diagnose",
+  "task_incident",
+  "task_unreadable",
+]);
+
+/** For an alert that brings no speech of its own. Its title and text may quote an error or somebody's
+ * private words, and speech goes to an online voice service, so they are shown and never spoken. */
+function plainSpeech(alert) {
+  const name = /^[A-Za-z][\w .'-]{0,39}$/.test(alert.name || "")
+    ? alert.name
+    : "The dashboard";
+  return alert.outcome === "succeeded"
+    ? `${name} finished a task.`
+    : `${name} has an alert. See the dashboard.`;
+}
 const HEARD_KEY = "receptionist-failure-alerts:heard";
 const LONG_TEXT = 180;
 const CLAMPED = {

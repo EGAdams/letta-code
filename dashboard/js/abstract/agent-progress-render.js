@@ -21,11 +21,13 @@ export const SUMMARY_FIELDS = [
 ];
 
 export function ageText(seconds) {
-  if (typeof seconds !== "number" || !Number.isFinite(seconds)) return "unknown";
+  if (typeof seconds !== "number" || !Number.isFinite(seconds))
+    return "unknown";
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  if (s < 86400)
+    return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
   return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
 }
 
@@ -64,12 +66,19 @@ export function renderSources(board) {
   return `<p class="ap-stale">${esc(head)} Some information is stale or unavailable:</p><ul class="ap-stale">${items}</ul>`;
 }
 
+function workingText(card) {
+  if (card.awake === true) return "working now";
+  return card.awake === false ? "not working now" : "work not reported";
+}
+
 export function renderHeader(card) {
-  const work = card.running.length
-    ? `${card.running.length} running`
-    : card.queued.length
-      ? `${card.queued.length} queued`
-      : "no assignment";
+  const work = card.supervisor
+    ? workingText(card)
+    : card.running.length
+      ? `${card.running.length} running`
+      : card.queued.length
+        ? `${card.queued.length} queued`
+        : "no assignment";
   const flags = [
     card.blocker_count ? `${card.blocker_count} blocked request(s)` : "",
     card.history?.[0]?.state === "failed" ? "last task failed" : "",
@@ -94,7 +103,9 @@ function progressBar(task) {
 function renderTask(task, now) {
   const started = task.started_at ? clockText(task.started_at) : "not started";
   const elapsed =
-    task.elapsed_seconds == null ? "" : ` · running ${ageText(task.elapsed_seconds)}`;
+    task.elapsed_seconds == null
+      ? ""
+      : ` · running ${ageText(task.elapsed_seconds)}`;
   const progressed = task.last_progress_at
     ? `${ageText(now - task.last_progress_at)} ago`
     : "none recorded";
@@ -127,7 +138,18 @@ function renderHistory(item) {
   return `<li><strong>${esc(item.state)}</strong> ${esc(clockText(item.at))} <code>${esc(item.task_id)}</code>${item.adw_ids.length ? ` · ADW ${esc(item.adw_ids.join(", "))}` : ""}${why}</li>`;
 }
 
+function renderSupervisor(card, now) {
+  const read = card.heartbeat_at
+    ? `${ageText(now - card.heartbeat_at)} ago`
+    : "unknown";
+  return `<p>${esc(card.why)}</p>
+<p>${esc(card.role)}</p>
+<p>Work: ${esc(workingText(card))} · Todos waiting to start: ${esc(card.queued_todos ?? "unknown")}</p>
+<p>Status last read: ${esc(read)} · Source: ${esc(card.source)}</p>`;
+}
+
 export function renderBody(card, now) {
+  if (card.supervisor) return renderSupervisor(card, now);
   const beat = card.heartbeat_at
     ? `${ageText(now - card.heartbeat_at)} ago`
     : "never seen";
@@ -186,7 +208,10 @@ export function renderAssignments(rows = []) {
     .join("")}</ul>`;
 }
 
-export function cardMatches(card, { machine = "", status = "", text = "" } = {}) {
+export function cardMatches(
+  card,
+  { machine = "", status = "", text = "" } = {},
+) {
   if (machine && card.machine_label !== machine) return false;
   if (status === "attention") {
     if (!card.attention) return false;

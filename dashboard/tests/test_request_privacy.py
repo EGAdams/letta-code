@@ -3,6 +3,8 @@ import io
 import json
 
 import gateway_alerts
+import pytest
+
 from monitoring import agent_progress_sources as sources
 from monitoring import request_privacy as privacy
 
@@ -40,7 +42,8 @@ def test_only_a_known_owner_mark_is_eg():
 
 def test_agent_progress_also_withholds_egs_requests_with_a_private_agent():
     assert privacy.for_agent_progress(request())['title'] == SECRET
-    for row in (request(agent='dad-email'), request(responsible='yolanda'), request(blocked_owner='notes')):
+    for row in (request(agent='dad-email'), request(responsible='yolanda'), request(blocked_owner='notes'),
+                request(blocked_owner='Cashy on R46'), request(responsible='the dad-email worker (task t_1, running)')):
         assert SECRET not in json.dumps(privacy.for_agent_progress(row))
         assert privacy.for_dashboard(row)['title'] == SECRET
 
@@ -94,7 +97,7 @@ def test_the_reader_behind_agent_progress_never_holds_foreign_words():
 
 
 def test_the_alert_strip_and_supervision_are_shielded(tmp_path):
-    payload = {'alerts': [alert(DAD, 'device_task_failed', task_id='t_1'), alert(alert_id='al_2')],
+    payload = {'alerts': [alert(DAD, 'device_task_failed', task_id='t_1'), alert(alert_id='al_2', details={'request_id': OWN_ID})],
                'requests': {'open': [request(DAD, request_id=DAD_ID), request(title='EG work', next_action='')],
                             'recently_closed': [request(DAD, request_id=DAD_ID)]}}
     (tmp_path / 'token').write_text('x')
@@ -118,3 +121,33 @@ def test_a_malformed_reply_is_survived(tmp_path):
             return io.BytesIO(json.dumps(body).encode())
         source.alerts(opener=opener)
         assert SECRET not in json.dumps(source.supervision(opener=opener))
+
+
+PRIVATE_NAMES = [
+    'the statement specialist', "Codex on Dad's computer", 'Codex on Dad\u2019s computer', 'Cashy on Dad\u2019s computer',
+    "Cashy on Dad's computer", 'Shiori, Dad\u2019s librarian', "Shiori, Dad's librarian", "Dad's Email", 'DAD\u2019S EMAIL',
+    "Dad's authenticated email route", 'the dad-email worker (task t_0123456789ab, running)',
+    'the notes agent (handoff in new)', 'the notes worker (task t_0123456789ab, queued)', 'Cashy on R46', 'dad_email',
+    'EG / notes', 'EG and Yolanda', 'EG, once the notes agent has replied', 'the android-photos worker (task t_1, running)', 'the chatgpt-relay agent (handoff in new)']
+
+
+@pytest.mark.parametrize('name', PRIVATE_NAMES)
+def test_every_way_a_private_agent_is_named_is_recognised(name):
+    assert privacy.is_private_agent(name)
+
+
+@pytest.mark.parametrize('name', [
+    'EG', 'codex', 'Codex', 'the browser recorder', 'SQMC supervisor maintainer', 'oauth: ChatGPT', 'Notes maintainer',
+    'whoever wrote the release notes', 'EG reads the notes and decides', "EG at Dad's computer", 'the codex-writer worker (task t_1, running)',
+    'Sheila acceptance team / code reviewer / EG', '', None])
+def test_ordinary_owners_are_not_private(name):
+    assert not privacy.is_private_agent(name)
+
+
+@pytest.mark.parametrize('content', [None, '{', '[]', '{}', '{"agents": [1]}', '{"agents": null}'])
+def test_everything_is_private_while_the_registry_cannot_be_read(tmp_path, monkeypatch, content):
+    path = tmp_path / 'agents.json'
+    if content is not None:
+        path.write_text(content)
+    monkeypatch.setattr(privacy, 'REGISTRY', path)
+    assert privacy.is_private_agent('Codex')
