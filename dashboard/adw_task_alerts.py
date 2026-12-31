@@ -94,7 +94,8 @@ class AdwTaskAlertSource:
             return {'id': card_id, 'kind': 'task_failed', 'task_id': task_id, 'severity': 'urgent',
                     'title': f"ADW supervisor: task {task_id} {status} (URGENT)",
                     'speech': f"{subject} {'timed out' if 'timeout' in status or status == 'timed_out' else 'failed'}.",
-                    'spoken': str(failure.get('message') or last_message or f'Task {task_id} ended {status}.')}
+                    'spoken': str(failure.get('message') or last_message or f'Task {task_id} ended {status}.')
+                    + (f" Error: {failure['error']}" if failure.get('error') else '')}
 
         observation_error = alert.get('observation_error')
         if observation_error:

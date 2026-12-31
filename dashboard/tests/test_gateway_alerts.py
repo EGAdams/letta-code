@@ -94,7 +94,8 @@ def test_collect_tags_gateway_alerts_as_the_bridge(tmp_path):
             return {'ok': True}
 
     out = receptionist_alerts.collect({'bridge': Fake()})
-    assert out['alerts'] == [{'id': 'al_1', 'title': 't', 'spoken': 's', 'agent': 'bridge', 'name': 'Star Trek Bridge'}]
+    assert out['alerts'] == [{'id': 'al_1', 'title': 't', 'spoken': 's ' + receptionist_alerts.OWNER_ONLY,
+                              'actionable': False, 'agent': 'bridge', 'name': 'Star Trek Bridge'}]
 
 
 def test_supervision_carries_open_requests_and_watch_health(tmp_path):

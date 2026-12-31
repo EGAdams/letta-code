@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -46,6 +47,21 @@ class RemediationDispatchRequest(BaseModel):
     title: str = Field(default='', max_length=500)
     agent: str = Field(default='', max_length=100)
     task_id: str = Field(default='', max_length=200)
+
+
+#: A task id inside an alert key or card id ("task:t_…", "adw-t_…-failed-…").
+TASK_ID = re.compile(r't_[0-9a-f]{24}')
+
+
+def repair_task_ids(state_path: Path | None = None) -> set[str]:
+    """The tasks this dashboard itself dispatched as repairs."""
+    path = state_path or Path(os.environ.get('REMEDIATION_DISPATCH_STATE_PATH', str(DEFAULT_STATE_PATH))).expanduser()
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return set()
+    rows = data.values() if isinstance(data, dict) else []
+    return {str(row['task_id']) for row in rows if isinstance(row, dict) and row.get('task_id')}
 
 
 class RemediationDispatchService:
@@ -83,6 +99,11 @@ class RemediationDispatchService:
         left to the caller to turn into a 400); every policy/runner outcome is a
         normal ``{"ok": ...}`` dict so one bad alert can't take the route down."""
         request = RemediationDispatchRequest.model_validate(data)
+        named = set(TASK_ID.findall(f'{request.alert_key} {request.task_id}'))
+        if named & repair_task_ids(self._state_path):
+            return {'ok': False, 'already_submitted': False, 'error': 'already_a_repair',
+                    'detail': 'that task was itself a repair attempt. Read its answer; '
+                              'another agent sent after it cannot help'}
         with self._lock:
             state = self._load()
             existing = state.get(request.alert_key)

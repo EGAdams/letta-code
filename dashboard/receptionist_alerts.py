@@ -27,6 +27,7 @@ import toyota_service
 import gateway_alerts
 import factory_alerts
 import adw_task_alerts
+import remediation_dispatch
 from receptionist_sidecar import ReceptionistAlertAckRequest
 
 
@@ -49,18 +50,35 @@ def sources() -> dict[str, IAlertSource]:
             'adw_tasks': adw_task_alerts.from_environment()}
 
 
-def collect(bridges: dict[str, IAlertSource] | None = None) -> dict[str, Any]:
+#: Why "Execute agent" is not offered on a card.
+REPAIR_FAILED = 'This was already a repair attempt. Read its answer; sending another agent cannot help.'
+OWNER_ONLY = "The repair agent cannot read the Bridge, so this is for the request's owner."
+
+
+def _without_dead_ends(agent: str, alert: dict, repairs: set[str]) -> dict:
+    """An agent is offered only where one could do something: not after its own failed repair,
+    and not for a Bridge record it cannot open."""
+    reason = REPAIR_FAILED if alert.get('task_id') in repairs else OWNER_ONLY if agent == 'bridge' else ''
+    if not reason:
+        return alert
+    text = 'diagnostics' if alert.get('diagnostics') else 'spoken'
+    return {**alert, 'actionable': False, text: f"{alert.get(text) or ''} {reason}".strip()}
+
+
+def collect(bridges: dict[str, IAlertSource] | None = None,
+            repairs: set[str] | None = None) -> dict[str, Any]:
     """Every pending alert, each tagged with whose it is. Never raises.
 
     A sidecar that is down is left to Server Management; one that is up but
     cannot read its alerts is reported, because that is a silent failure too.
     """
     alerts, errors = [], []
+    repairs = remediation_dispatch.repair_task_ids() if repairs is None else repairs
     for agent, bridge in (bridges or sources()).items():
         state = bridge.alerts()
         for alert in state.get('alerts') or []:
             if isinstance(alert, dict) and alert.get('id'):
-                alerts.append({**alert, 'agent': agent, 'name': bridge.name})
+                alerts.append({**_without_dead_ends(agent, alert, repairs), 'agent': agent, 'name': bridge.name})
         if not state.get('ok') and state.get('reachable', True):
             errors.append({'agent': agent, 'name': bridge.name, 'error': state.get('error', 'unknown error')})
     return {'ok': True, 'alerts': alerts, 'errors': errors}

@@ -82,3 +82,23 @@ def test_acknowledge_goes_to_the_named_receptionist():
 def test_default_sources_are_the_three_sidecars():
     assert sorted(receptionist_alerts.sources()) == [
         'adw_tasks', 'bridge', 'cashy', 'factory', 'liz', 'sydney', 'toyota', 'yolanda']
+
+
+def test_no_agent_is_offered_where_none_could_help():
+    class Cards:
+        name = 'n'
+
+        def __init__(self, *cards):
+            self.cards = list(cards)
+
+        def alerts(self):
+            return {'ok': True, 'alerts': self.cards}
+
+    found = receptionist_alerts.collect(
+        {'bridge': Cards({'id': 'al_1', 'spoken': 'stalled'}),
+         'adw_tasks': Cards({'id': 'a', 'task_id': 't_repair', 'spoken': 'failed'},
+                            {'id': 'b', 'task_id': 't_work', 'spoken': 'failed'})},
+        repairs={'t_repair'})['alerts']
+    assert [a.get('actionable', True) for a in found] == [False, False, True]
+    assert receptionist_alerts.OWNER_ONLY in found[0]['spoken']
+    assert receptionist_alerts.REPAIR_FAILED in found[1]['spoken']

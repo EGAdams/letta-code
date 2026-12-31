@@ -211,3 +211,18 @@ def test_a_retry_the_bridge_refuses_keeps_the_next_click_on_a_fresh_key(tmp_path
     for _ in range(2):
         assert service.dispatch({'alert_key': 'a1', 'model_id': 'good-model', 'prompt': 'p'})['ok'] is False
     assert [c[0] for c in runner.calls] == ['a1', 'a1:retry2', 'a1:retry2']
+
+
+def test_a_failed_repair_is_not_repaired_again(tmp_path):
+    repair = 't_' + 'a' * 24
+    ledger = tmp_path / 'state.json'
+    ledger.write_text(json.dumps({'task:x': {'status': 'submitted', 'task_id': repair}}))
+
+    class Never:
+        def run(self, *args):
+            raise AssertionError('dispatched a repair of a repair')
+
+    service = rd.RemediationDispatchService(ledger, Never())
+    for body in ({'alert_key': f'task:{repair}'}, {'alert_key': 'bridge:al_1', 'task_id': f'adw-{repair}-failed-1'}):
+        assert service.dispatch({'prompt': 'p', **body})['error'] == 'already_a_repair'
+    assert rd.repair_task_ids(ledger) == {repair}
