@@ -74,6 +74,7 @@
         is not itself an ADW job. This is separate from, and does not modify,
         the Debugger tab's ADW Parent/Child/Agent sub-nav below.
       -->
+      <button type="button" class="tab" data-nav="main" data-target="daily-briefing">Daily Briefing</button>
       <button type="button" class="tab" data-nav="main" data-target="terminal">Terminal</button>
       <button type="button" class="tab" data-nav="main" data-target="working-on">What We're Working On</button>
       <button type="button" class="tab" data-nav="main" data-target="notes">NOTES</button>
@@ -267,6 +268,13 @@
         <span id="probate-property-address-help">A verified Grand Rapids street address is required before using it in a deed preview.</span>
       </p>
       <div id="receptionist-box"></div>
+    </section>
+
+    <section id="daily-briefing" class="view">
+      <h2>Daily Briefing</h2>
+      <div id="briefing-summary">Checking open requests…</div>
+      <h3>Proposed roles (no assignment or routing changes)</h3>
+      <p>Management — Felicia · Reliability — Blocker Supervisor · Engineering — Sheila · Administration — Mazda, Cashy and Scala</p>
     </section>
 
     <section id="notes" class="view">
@@ -927,7 +935,7 @@
   </div>
 
   <script src="/vendor/canvas-gauges/gauge.min.js?v=2.1.7"></script>
-  <script type="module" src="/js/boot/all-monitors.js?v=adw22baf798"></script>
+  <script type="module" src="/js/boot/all-monitors.js?v=briefing1"></script>
   <script type="module" src="/js/boot/terminal-page.js?v=adwb76d3a59"></script>
   <!-- Live ADW Sequence Debugger: mounts above #terminal-stream. See adw_debugger_ui/DESIGN.md. -->
   <script type="module" src="/js/adw-debugger/adw-debugger.js?v=adwbe78cc06"></script>

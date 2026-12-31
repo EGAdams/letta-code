@@ -1,12 +1,14 @@
 // all-monitors.js — composition root for the "All Monitors" tab. The only
 // module that names concretes: FetchHttpClient, the catalog, the components.
+
+import { dailyBriefing } from "../abstract/daily-briefing.js";
 import { MONITOR_CATALOG } from "../abstract/monitors/sources/monitor-catalog.js";
 import { createMonitorSources } from "../abstract/monitors/sources/monitor-source-factory.js";
 import { PollScheduler } from "../abstract/monitors/sources/poll-scheduler.js";
 import { TabAlertObserver } from "../abstract/monitors/tab-alert-observer.js";
 import { defineMonitorComponents } from "../components/define-monitor-components.js";
 import { FetchHttpClient } from "../implementation/fetch-http-client.js";
-import { OpenRequestsChip } from "../implementation/open-requests-chip.js";
+import { OpenRequestsChip } from "../implementation/open-requests-chip.js?v=briefing1";
 
 const VISIBLE_MS = 15000;
 const BACKGROUND_EVERY = 4; // while another tab is open, poll once a minute
@@ -39,4 +41,10 @@ export function bootAllMonitors(doc = document) {
 
 bootAllMonitors();
 // On every tab, not only this one: stalled requests stay visible after "Got it".
-new OpenRequestsChip({ http: new FetchHttpClient() }).start();
+const briefing = document.getElementById("briefing-summary");
+new OpenRequestsChip({
+  http: new FetchHttpClient(),
+  onSnapshot(state) {
+    if (briefing) briefing.innerHTML = dailyBriefing(state);
+  },
+}).start();

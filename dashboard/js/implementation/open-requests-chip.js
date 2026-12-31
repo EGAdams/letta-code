@@ -38,6 +38,7 @@ export class OpenRequestsChip {
     http,
     doc = globalThis.document,
     intervalMs = 60000,
+    onSnapshot = () => {},
     onOpenRequests = () =>
       doc
         .querySelector?.('[data-nav="main"][data-target="working-on"]')
@@ -48,6 +49,7 @@ export class OpenRequestsChip {
     this._http = http;
     this._doc = doc;
     this._intervalMs = intervalMs;
+    this._onSnapshot = onSnapshot;
     this._setInterval = setIntervalFn;
     this._onOpenRequests = onOpenRequests;
     this._box = null;
@@ -65,9 +67,11 @@ export class OpenRequestsChip {
     try {
       payload = await this._http.getJSON("/api/worker-activity");
     } catch {
+      this._onSnapshot(null);
       return; // the dashboard itself is down; keep what was last shown
     }
     this._render(summarizeRequests(payload));
+    this._onSnapshot(payload?.requests);
   }
 
   _render(summary) {
