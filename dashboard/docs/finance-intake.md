@@ -228,7 +228,7 @@ summons the Trainer. Valid stored and exact-duplicate outcomes cancel the deadli
 watches are rebuilt from persisted `processing` intakes after a dashboard restart; intakes that
 already persisted `trainer_dispatched:true` are never launched twice. The Trainer watches Mazda's
 transcript, verifies the STEP 1–8 contract against actual tool returns (not her prose), coaches her
-on failure, and writes a report (`trainer/reports/<ts>_<scanner>.md`).
+on failure, and writes a report (`~/.local/share/letta-dashboard/trainer_reports/<ts>_<scanner>.md`).
 
 `MAZDA_TRAINER_ENABLED=0` remains an emergency kill switch;
 `MAZDA_TRAINER_CALLBACK_TIMEOUT_SECONDS` adjusts the default 900-second deadline. Non-obvious: the

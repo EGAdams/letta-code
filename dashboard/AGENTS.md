@@ -29,7 +29,7 @@ runs do not launch a Trainer model session. When summoned, it:
    she did, what the contract required, the exact corrected tool call, and to
    record the lesson in her memory,
 4. always writes a verdict report (PASS / FAIL / STALLED) to
-   `trainer/reports/<UTC yyyymmdd-HHMMSS>_<scanner>.md`.
+   `~/.local/share/letta-dashboard/trainer_reports/<UTC yyyymmdd-HHMMSS>_<scanner>.md`.
 
 Philosophy the Trainer enforces (from Mazda's developer manual): **improve the
 wrapper, never blame the model.** Every failure is diagnosed as a defect in her
@@ -43,7 +43,7 @@ lesson.
 | `trainer/run_mazda_trainer.mjs` | bun runner. Claude (sonnet) primary, `codex exec` (`gpt-5.6-luna`) fallback when a Claude session errors (quota/auth/crash/timeout). Watchdog relaunches up to 3 attempts until a report file exists; writes an emergency STALLED report if all fail. |
 | `trainer/mazda_trainer_instructions.md` | The Trainer's system instructions — the STEP 1–8 contract, polling rules, coaching rules, report format. Edit THIS to change how Mazda is trained/graded. |
 | `../notes_plans_handoffs/mazda_dev_status.html` | Mazda's developer manual; tag-stripped and appended to the Trainer's system message at launch. The canonical current-direction doc for Mazda. |
-| `trainer/reports/` | One markdown report per watched run. Read the newest to see how Mazda's last run went. |
+| `~/.local/share/letta-dashboard/trainer_reports/` | One markdown report per watched run, kept out of this public repository (`TRAINER_REPORTS_DIR` moves it). Read the newest to see how Mazda's last run went. |
 | `intake/trainer_contracts.py` | Strict Pydantic requests/results and the notifier, scheduler, and escalation Interfaces. |
 | `intake/trainer_escalation.py` | Problem-only callback policy and missing-callback deadline coordinator. |
 | `intake/trainer_notifier.py` | Detached `systemd-run --scope` Trainer adapter. |

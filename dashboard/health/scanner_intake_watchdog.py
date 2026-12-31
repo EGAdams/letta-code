@@ -37,7 +37,10 @@ from health.probe import probe
 from paths import HERE
 
 RECENT_REPORT_PATH = os.path.join(HERE, 'recent_report.json')
-TRAINER_REPORTS_DIR = os.path.join(HERE, 'trainer', 'reports')
+# Outside this public repository: reports quote real receipts. The Trainer
+# (trainer/reports-dir.ts) reads the same setting, with the same default.
+TRAINER_REPORTS_DIR = os.environ.get('TRAINER_REPORTS_DIR') or os.path.expanduser(
+    '~/.local/share/letta-dashboard/trainer_reports')
 
 # trainer/run_mazda_trainer.mjs budgets 35 minutes (TRAINER_TIMEOUT_MS) to
 # either write a report or fall back to an emergency one. Every historical
@@ -57,7 +60,7 @@ def _iter_scanner_intakes(pointer):
 
 def _has_matching_report(dispatched_at, conversation_id):
     """Best-effort: a report naming this dispatch second, or mentioning this
-    conversation id anywhere in trainer/reports/. False negatives just mean a
+    conversation id anywhere in TRAINER_REPORTS_DIR. False negatives just mean a
     resolved intake gets flagged one poll late; false positives would hide a
     real stuck intake, so this never guesses in the other direction."""
     try:

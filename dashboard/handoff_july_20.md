@@ -92,9 +92,9 @@ want to guess at a silent edit). **Still needs cleanup.**
 
 EG scanned a receipt and asked me to check the Trainer's verdict. A Trainer was already
 auto-running (per the existing "every scan spawns a Trainer" wiring); I watched
-`trainer/reports/` for its report rather than spawning a second one.
+`~/.local/share/letta-dashboard/trainer_reports/` for its report rather than spawning a second one.
 
-**Result: `trainer/reports/20260720-183558_Freezer_Scanner_d1784572558.md` — Verdict CORRECTED.**
+**Result: `~/.local/share/letta-dashboard/trainer_reports/20260720-183558_Freezer_Scanner_d1784572558.md` — Verdict CORRECTED.**
 
 - MB Markets / BP gas station receipt, $35.00, 2025-03-20 → **expense_id 1518**.
 - Parsing/dedup were correct on the first pass. Categorization failed due to the missing

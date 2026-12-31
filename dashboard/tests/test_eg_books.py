@@ -129,3 +129,29 @@ def test_eg_category_reads_reject_rol_org():
 
 def test_eg_category_reads_accept_eg_org_and_string_form():
     assert eg_books.validate_eg_org_id("3") == 3
+
+
+def test_the_month_route_names_the_bank_but_never_the_statement_file(monkeypatch):
+    from types import SimpleNamespace
+
+    from finance import eg_books_service
+    from finance.eg_bank_attribution import MappedBankAttribution
+    row = {"transaction_date": date(2025, 1, 5), "transaction_type": "DEBIT", "amount": Decimal("-1.00")}
+    books, _, _ = reader([[], [
+        {**row, "id": 1, "raw_data": json.dumps({"source_file": "/statements/private-name-0000.pdf"})},
+        {**row, "id": 2, "raw_data": {"source_file": "private-name-9999.pdf"}},
+        {**row, "id": 3, "raw_data": "not json: private-name"},
+        {**row, "id": 4, "raw_data": None}]])
+    monkeypatch.setattr(eg_books_service, "build_reader", lambda: books)
+    monkeypatch.setattr(eg_books_service, "build_taxonomy",
+                        lambda: SimpleNamespace(report_category_for=lambda _id: None))
+    monkeypatch.setattr(eg_books_service, "build_vendor_book",
+                        lambda: SimpleNamespace(resolve=lambda _description: None))
+    monkeypatch.setattr(eg_books_service, "load_bank_attribution",
+                        lambda _path: MappedBankAttribution({"0000": "Chase"}))
+
+    month = eg_books_service.month("2025-01")
+
+    assert [t["bank"] for t in month["transactions"]] == ["Chase", "", "", ""]
+    said = json.dumps(month)
+    assert "private-name" not in said and "source_file" not in said and "raw_data" not in said

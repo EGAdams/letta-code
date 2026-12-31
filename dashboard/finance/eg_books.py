@@ -26,7 +26,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Optional, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 EG_ORG_ID = 3
 ROL_ORG_ID = 1
@@ -109,6 +109,11 @@ class TransactionRow(BaseModel):
     bg: str = "#BFBFBF"
     fg: str = "#000000"
     suggested_vendor_key: str = ""
+    # Optional statement attribution. Older EG rows do not carry it; the UI
+    # deliberately keeps those rows in the default tab rather than guessing.
+    bank: str = ""
+    bank_name: str = ""
+    source_file: str = Field(default="", exclude=True)
 
 
 class MonthDetail(BaseModel):
@@ -165,6 +170,15 @@ def _money(value: Any) -> str:
 
 def _day(value: Any) -> str:
     return value.isoformat() if isinstance(value, date) else str(value or "")
+
+
+def _source_file(value: Any) -> str:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return ""
+    return str(value.get("source_file") or "") if isinstance(value, dict) else ""
 
 
 class EgBooksReader:
@@ -232,7 +246,7 @@ class EgBooksReader:
             (self._org_id, first, last))
         transaction_rows = self._select(
             "SELECT t.id, t.transaction_date, t.description, t.transaction_type, t.account_number,"
-            " t.amount, t.category_id, c.name AS category"
+            " t.amount, t.category_id, t.raw_data, c.name AS category"
             " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
             " WHERE t.org_id = %s AND t.transaction_date BETWEEN %s AND %s"
             " ORDER BY t.transaction_date, t.id",
@@ -246,7 +260,8 @@ class EgBooksReader:
             id=int(r["id"]), date=_day(r.get("transaction_date")), description=str(r.get("description") or ""),
             type=str(r.get("transaction_type") or ""), category=str(r.get("category") or ""),
             account=mask_account(r.get("account_number")), amount=_money(r.get("amount")),
-            category_id=(int(r["category_id"]) if r.get("category_id") is not None else None))
+            category_id=(int(r["category_id"]) if r.get("category_id") is not None else None),
+            source_file=_source_file(r.get("raw_data")))
             for r in transaction_rows]
         return MonthDetail(
             key=key, label=month_label(year, month), org_id=self._org_id, database=self._database,

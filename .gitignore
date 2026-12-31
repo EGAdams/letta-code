@@ -175,7 +175,7 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 __pycache__/
 .last_letta_conversation_id
-.playwright-mcp/page*
+.playwright-mcp/
 
 # browser_tools: ignore Chrome runtime/profile data and screenshots, keep tracked source
 browser_tools/*
@@ -185,8 +185,6 @@ browser_tools/*
 !browser_tools/systemd/*.service
 
 .claude/scheduled_tasks.lock
-dashboard/.playwright-mcp/page-*.yml
-
 dev-debug.log
 # Environment variables
 # Editor directories and files
@@ -206,3 +204,14 @@ dashboard/claude_toolcalls.json
 
 # Recorded voice timing samples are local runtime data.
 dashboard/voice_latency.json
+
+# Private: Trainer reports and screenshots quote real receipts. Reports live in
+# TRAINER_REPORTS_DIR (~/.local/share/letta-dashboard/trainer_reports).
+/dashboard/trainer/reports/
+red_box_project_assets/
+/output/playwright/
+/*.png
+/dashboard/*.png
+
+# EG bank account map (last four digits); kept on the machine only
+dashboard/finance/eg_bank_accounts.json

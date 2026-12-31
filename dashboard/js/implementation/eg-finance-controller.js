@@ -48,11 +48,19 @@ export class EgFinanceController {
     this._years = [];
     this._year = null;
     this._monthKey = null;
+    this._bank = "Unassigned";
+    this._banks = [
+      "Bank of America",
+      "Wells Fargo",
+      "Chase",
+      "American Momentum",
+    ];
   }
 
   /** Load the years afresh and show the latest one. */
   async open() {
     this._activateView(this._viewId);
+    this._clearTabs(".tab.eg-bank-tab"); // they belong to a month no longer shown
     this._message("Loading EG's books…");
     let data;
     try {
@@ -81,6 +89,8 @@ export class EgFinanceController {
     if (!entry) return;
     this._year = year;
     this._monthKey = null;
+    this._bank = "Unassigned";
+    this._clearTabs(".tab.eg-bank-tab");
     this._markActive(
       ".tab.eg-year-tab",
       (t) => t.dataset.year === String(year),
@@ -92,6 +102,8 @@ export class EgFinanceController {
 
   async openMonth(monthKey) {
     this._monthKey = monthKey;
+    this._bank = "Unassigned";
+    this._clearTabs(".tab.eg-bank-tab");
     this._markActive(".tab.month-tab", (t) => t.dataset.monthKey === monthKey);
     this._activateView(this._viewId);
     this._message("Loading…");
@@ -257,10 +269,13 @@ export class EgFinanceController {
   _renderMonth(data) {
     this._heading(`EG Finances — ${data.label}`);
     const expenses = Array.isArray(data.expenses) ? data.expenses : [];
-    const transactions = Array.isArray(data.transactions)
-      ? data.transactions
-      : [];
-    this._view.appendChild(this._verifiedTransactions(data, transactions));
+    const transactions = (
+      Array.isArray(data.transactions) ? data.transactions : []
+    ).map((t) => ({ ...t })); // ours to change when a category is saved
+    this._renderBankTabs(data, transactions);
+    this._view.appendChild(
+      this._verifiedTransactions(data, this._bankRows(transactions)),
+    );
     const folded = this._el("details", null, "eg-finance-expenses");
     folded.appendChild(
       this._el(
@@ -289,18 +304,68 @@ export class EgFinanceController {
     this._view.appendChild(folded);
   }
 
+  /** ROL Reports' document-tab level, retained for EG's four bank views. */
+  _renderBankTabs(data, transactions) {
+    this._clearTabs(".tab.eg-bank-tab");
+    const knownBanks = this._banks.filter((bank) =>
+      transactions.some((t) => (t.bank || t.bank_name) === bank),
+    );
+    const hasUnassigned = transactions.some((t) => {
+      const bank = t.bank || t.bank_name;
+      return !bank || !this._banks.includes(bank);
+    });
+    const tabs = [...knownBanks, ...(hasUnassigned ? ["Unassigned"] : [])];
+    this._bank =
+      tabs.find((bank) => this._bank === bank) ||
+      tabs.find((bank) => this._bankRows(transactions, bank).length) ||
+      tabs[0] ||
+      "Unassigned";
+    for (const bank of tabs) {
+      const tab = this._tab(bank, "tab eg-bank-tab", () => {
+        this._bank = bank;
+        this._markActive(".tab.eg-bank-tab", (t) => t.dataset.bank === bank);
+        this._view
+          .querySelector(".eg-vt-card")
+          ?.replaceWith(
+            this._verifiedTransactions(data, this._bankRows(transactions)),
+          );
+      });
+      tab.dataset.bank = bank;
+      if (bank === this._bank) tab.classList.add("active");
+    }
+  }
+
+  _bankRows(transactions, bank = this._bank) {
+    return transactions.filter((t) => {
+      const attributed = t.bank || t.bank_name;
+      return bank === "Unassigned"
+        ? !attributed || !this._banks.includes(attributed)
+        : attributed === bank;
+    });
+  }
+
   /** The ROL report's "Verified Transactions" window, for EG's bank rows. */
   _verifiedTransactions(data, transactions) {
     const card = this._el("section", null, "eg-vt-card");
     card.appendChild(this._el("h2", "Verified Transactions"));
+    card.appendChild(this._el("p", `Bank: ${this._bank}`, "muted"));
+    if (!transactions.length) {
+      card.appendChild(
+        this._el(
+          "p",
+          `No EG transactions are recorded for ${this._bank} in ${data.label}.`,
+          "muted",
+        ),
+      );
+    }
     const uncategorized = transactions.filter(
       (t) => (t.category || "Uncategorized") === "Uncategorized",
     ).length;
     card.appendChild(
       this._el(
         "p",
-        `The ${transactions.length} bank transactions from EG's statements for ${data.label}` +
-          ` (debits ${formatMoney(data.debit_total)}, credits ${formatMoney(data.credit_total)}),` +
+        `The ${transactions.length} ${this._bank} bank transactions from EG's statements for ${data.label}` +
+          ` (debits ${formatMoney(sumAmounts(transactions, (t) => t.type !== "CREDIT"))}, credits ${formatMoney(sumAmounts(transactions, (t) => t.type === "CREDIT"))}),` +
           ` ${uncategorized} of them uncategorized. Click a row to set its category; the vendor key` +
           " you save with it goes into EG's vendor key file.",
         "muted",
@@ -357,7 +422,10 @@ export class EgFinanceController {
           this._picker.open(
             { ...t, amount: formatMoney(t.amount) },
             tr,
-            (res) => this._expenseFiled(res),
+            (res) => {
+              this._rowFiled(t, res);
+              this._expenseFiled(res);
+            },
           ),
         );
       }
@@ -366,6 +434,13 @@ export class EgFinanceController {
     table.appendChild(body);
     card.appendChild(table);
     return card;
+  }
+
+  /** After a pick, the row a bank tab is redrawn from holds what was saved. */
+  _rowFiled(row, res) {
+    const { category, category_id, cls, bg, fg } = res;
+    Object.assign(row, { category, category_id, cls, bg, fg });
+    if (res.vendor_saved) row.suggested_vendor_key = res.vendor_key;
   }
 
   /** After a pick, the folded Expenses table shows the expense's new category. */
@@ -377,6 +452,14 @@ export class EgFinanceController {
       if (cell) cell.textContent = res.category;
     });
   }
+}
+
+/** The exact total, in cents, of the rows `counts` picks: "-2100.00". */
+function sumAmounts(transactions, counts) {
+  const cents = transactions
+    .filter(counts)
+    .reduce((sum, t) => sum + Math.round(Number(t.amount) * 100), 0);
+  return (cents / 100).toFixed(2);
 }
 
 /** "-4.11" → "-$4.11", the way a ROL report shows a signed amount. */
