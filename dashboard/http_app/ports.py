@@ -126,6 +126,13 @@ class ReportsPort(Protocol):
         dashboard's all-year view.
         """
 
+    @property
+    def recently_stored_path(self) -> str:
+        """The URL path of the page listing what Recent Transactions stored."""
+
+    def recently_stored_html(self) -> str:
+        """That page, ready to send: each stored expense with its category picker."""
+
 
 class AgentsPort(Protocol):
     """23 names. Roster, cards, voices, models, OAuth accounts, activity,

@@ -709,9 +709,9 @@ class GetRoutesMixin:
             self.wfile.write(data)
             return
 
-        if path == srv.RECENTLY_STORED_PATH:
+        if path == current_ports().reports.recently_stored_path:
             try:
-                body = srv.build_recently_stored_html()
+                body = current_ports().reports.recently_stored_html()
             except Exception as e:
                 from html import escape as _esc
                 body = ('<!doctype html><meta charset="utf-8"><body>'

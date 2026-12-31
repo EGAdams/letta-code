@@ -110,6 +110,13 @@ class _ServerReportsPort:
     def url_prefix(self) -> str:
         return _server().ROL_FINANCES_REPORTS_URL_PREFIX
 
+    @property
+    def recently_stored_path(self) -> str:
+        return _server().RECENTLY_STORED_PATH
+
+    def recently_stored_html(self) -> str:
+        return _server().build_recently_stored_html()
+
     def resolve_month_key(self, requested: Optional[str]) -> str:
         module = _server()
         months = module.ROL_FINANCES_REPORTS_MONTHS

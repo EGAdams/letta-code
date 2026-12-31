@@ -59,7 +59,9 @@ def test_the_bridge_answers_through_the_dashboard(live, no_scans, client_file):
 
 def test_no_token_and_browsers_are_refused(live, no_scans, client_file):
     assert live.get('/api/scan-bridge/v1/scans').status == 401
-    assert live.get('/api/scan-bridge/v1/scans', headers={**AUTH, 'Origin': 'http://evil.example'}).status == 403
+    # The dashboard-wide owner gate turns a browser from another origin away before the scan routes.
+    foreign = live.get('/api/scan-bridge/v1/scans', headers={**AUTH, 'Origin': 'http://evil.example'})
+    assert (foreign.status, foreign.json) == (401, {'error': 'owner_authentication_required'})
     assert live.post('/api/scan-bridge/v1/scans', {'scanner': 'window'}).status == 401
 
 
