@@ -28,6 +28,7 @@ import {
   awakeState,
   type SupervisorView,
   linesFor as supervisorLines,
+  withStalled,
 } from "./domain/supervisor";
 import { type DebuggerView, describe, diagramFor } from "./domain/view";
 
@@ -197,7 +198,7 @@ export class DebuggerController {
 
   private onSupervisorPage(page: SupervisorPage): void {
     this.deps.clock.align?.(page.server_now);
-    this.supervisorEvents = page.supervisor_events;
+    this.supervisorEvents = withStalled(page);
     this.supervisorGaps = page.gaps;
     this.publish();
   }

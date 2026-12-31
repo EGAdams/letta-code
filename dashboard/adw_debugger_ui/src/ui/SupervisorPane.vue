@@ -3,14 +3,30 @@
 // awake or asleep, heartbeats, wake reasons, handoffs and todos, held mail,
 // failure timers, recovery attempts and what blocked them. Read-only -- there
 // is no clear or resend here, and clearing a run's terminal does not touch it.
+import { nextTick, ref, watch } from 'vue'
 import type { SupervisorView } from '../domain/supervisor'
 
-defineProps<{ supervisor: SupervisorView }>()
+const props = defineProps<{ supervisor: SupervisorView }>()
 const emit = defineEmits<{
   machine: [name: string]
   agent: [name: string]
   correlate: []
 }>()
+
+// Newest record last: follow it until the reader scrolls up, as LogPane does.
+const host = ref<HTMLElement | null>(null)
+const following = ref(true)
+
+function onScroll(): void {
+  const node = host.value
+  if (node) following.value = node.scrollHeight - node.scrollTop - node.clientHeight <= 8
+}
+
+watch(() => props.supervisor.lines, async () => {
+  if (!following.value) return
+  await nextTick()
+  if (host.value) host.value.scrollTop = host.value.scrollHeight
+}, { immediate: true })
 
 function pick(event: Event, name: 'machine' | 'agent'): void {
   const value = (event.target as HTMLSelectElement).value
@@ -45,7 +61,7 @@ function pick(event: Event, name: 'machine' | 'agent'): void {
     </p>
     <p v-for="gap in supervisor.gaps" :key="gap" class="adwdbg-note" data-field="supervisor-gap">Not shown: {{ gap }}</p>
     <div class="adwdbg-log">
-      <div class="adwdbg-log-lines adwsup-lines" role="log" aria-label="Supervisor records">
+      <div ref="host" class="adwdbg-log-lines adwsup-lines" role="log" aria-label="Supervisor records" @scroll="onScroll">
         <p v-if="!supervisor.lines.length" class="adwsup-empty" data-field="supervisor-empty">
           {{ supervisor.total ? 'No supervisor record matches this filter.' : 'No supervisor record has been read yet.' }}
         </p>

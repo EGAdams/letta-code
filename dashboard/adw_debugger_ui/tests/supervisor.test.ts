@@ -9,7 +9,7 @@ import type {
 import { DebuggerController } from "../src/controller";
 import { NewestRunPolicy } from "../src/domain/run-selection";
 import { ProgressTimeoutStallPolicy } from "../src/domain/stall-policy";
-import { linesFor } from "../src/domain/supervisor";
+import { linesFor, withStalled } from "../src/domain/supervisor";
 import type { DebuggerView } from "../src/domain/view";
 import { LastGoodDiagramRenderer } from "../src/infra/safe-renderer";
 import { PollingSupervisorSource } from "../src/infra/supervisor-source";
@@ -275,5 +275,18 @@ describe("supervisor events in the debugger view", () => {
       view = v;
     });
     expect(view.supervisor.available).toBe(false);
+  });
+});
+
+describe("stalled tasks", () => {
+  it("are shown with the supervisor records, in time order", () => {
+    const events = withStalled({
+      ...supPage([sup({ at: "2026-11-27T10:00:04Z", kind: "status" })]),
+      agent_events: [
+        sup({ at: "2026-11-27T09:00:00Z", kind: "task.stalled" }),
+        sup({ at: "2026-11-27T09:30:00Z", kind: "task.succeeded" }),
+      ],
+    });
+    expect(events.map((e) => e.kind)).toEqual(["task.stalled", "status"]);
   });
 });

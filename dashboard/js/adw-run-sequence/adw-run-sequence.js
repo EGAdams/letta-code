@@ -3963,7 +3963,15 @@ function Jl(e) {
     if (e[t].kind === "status") return e[t].state;
   return "";
 }
-const zl = {
+function zl(e) {
+  const t = (e.agent_events ?? []).filter(
+    (s) => s.kind === "task.stalled"
+  );
+  return t.length ? [...e.supervisor_events, ...t].sort(
+    (s, n) => Date.parse(s.at) - Date.parse(n.at)
+  ) : e.supervisor_events;
+}
+const Yl = {
   idle: "Idle -- no ADW run recorded yet",
   live: "Live",
   completed: "Completed",
@@ -3980,7 +3988,7 @@ function Vs(e, t) {
   const s = Math.max(0, Math.round((t - e) / 1e3));
   return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
 }
-function Yl(e, t, s, n, r, i) {
+function Xl(e, t, s, n, r, i) {
   let o = "waiting", l = "";
   if (e.outcome === "pass" || e.outcome === "fail")
     o = e.outcome, l = [Vs(e.startedAt, e.endedAt), e.error].filter(Boolean).join(" -- ");
@@ -4018,7 +4026,7 @@ function Yl(e, t, s, n, r, i) {
     selected: i
   };
 }
-const Xl = {
+const Zl = {
   running: "running",
   success: "pass",
   fail: "fail",
@@ -4030,8 +4038,8 @@ function gs(e) {
 function oi(e) {
   return gs(e) && !Object.values(e.phases).some((t) => t.outcome === "fail");
 }
-function Zl(e, t) {
-  const s = gs(e) ? "fail" : Xl[e.status] ?? "waiting", n = Date.parse(e.startedAt) || 0, r = e.endedAt && Date.parse(e.endedAt) || t;
+function Ql(e, t) {
+  const s = gs(e) ? "fail" : Zl[e.status] ?? "waiting", n = Date.parse(e.startedAt) || 0, r = e.endedAt && Date.parse(e.endedAt) || t;
   return {
     instanceId: Us,
     kind: "runner",
@@ -4044,16 +4052,16 @@ function Zl(e, t) {
     selected: !1
   };
 }
-function Ql(e, t) {
+function ec(e, t) {
   if (!e || !t) return "";
   const s = Math.max(0, t - e);
   return s >= 1e4 ? `+${(s / 1e3).toFixed(1)} s` : `+${s} ms`;
 }
-function ec(e, t, s, n, r) {
+function tc(e, t, s, n, r) {
   var p;
   if (!e) return { runId: "", columns: [], rows: [] };
   const i = e.visible.map((g) => e.phases[g]).filter(Boolean).map((g) => ({
-    ...Yl(
+    ...Xl(
       g,
       e,
       t,
@@ -4065,7 +4073,7 @@ function ec(e, t, s, n, r) {
   }));
   if (i.length === 0 && !gs(e))
     return { runId: e.runId, columns: [], rows: [] };
-  const o = [Zl(e, t), ...i], l = new Map(
+  const o = [Ql(e, t), ...i], l = new Map(
     o.map((g, v) => [g.instanceId, v])
   ), a = Date.parse(e.startedAt) || (((p = e.arrows[0]) == null ? void 0 : p.at) ?? 0), d = e.arrows.filter((g) => l.has(g.from) && l.has(g.to)).sort((g, v) => g.cursor - v.cursor).map((g) => ({
     id: g.id,
@@ -4075,7 +4083,7 @@ function ec(e, t, s, n, r) {
     dashed: g.dashed,
     failed: g.failed,
     kind: g.kind,
-    elapsed: Ql(a, g.at)
+    elapsed: ec(a, g.at)
   }));
   for (const g of o) {
     if (g.kind === "runner") {
@@ -4089,13 +4097,13 @@ function ec(e, t, s, n, r) {
   }
   return { runId: e.runId, columns: o, rows: d };
 }
-function tc(e) {
+function sc(e) {
   const t = e.replace(/\.py$/, "").replace(/^adw_/, "").replace(/^(interface|op)_/, "").replace(/_/g, " ").trim();
   return t ? t[0].toUpperCase() + t.slice(1) : "An ADW";
 }
-function sc(e) {
+function nc(e) {
   if (!e) return "No ADW has run yet -- the next one started will show here";
-  const t = tc(e.adwName), s = e.visible.map((f) => e.phases[f]).filter(Boolean), n = s.length, i = s.filter((f) => f.started && !si(f)).at(-1), o = s.find((f) => f.outcome === "fail"), l = (f) => `step ${s.indexOf(f) + 1} of ${n}, ${f.name.replace(/_/g, " ")}`, a = (f) => `${f} step${f === 1 ? "" : "s"}`;
+  const t = sc(e.adwName), s = e.visible.map((f) => e.phases[f]).filter(Boolean), n = s.length, i = s.filter((f) => f.started && !si(f)).at(-1), o = s.find((f) => f.outcome === "fail"), l = (f) => `step ${s.indexOf(f) + 1} of ${n}, ${f.name.replace(/_/g, " ")}`, a = (f) => `${f} step${f === 1 ? "" : "s"}`;
   switch (gs(e) ? "fail" : e.status) {
     case "running":
       return i ? `Running now: ${t} -- ${l(i)}` : n === 0 ? `Running now: ${t} -- starting up` : `Running now: ${t} -- between steps, ${s.filter((f) => f.outcome).length} of ${n} done`;
@@ -4109,7 +4117,7 @@ function sc(e) {
       return `${t} -- ${a(n)}`;
   }
 }
-function nc(e, t, s, n) {
+function rc(e, t, s, n) {
   var l;
   const r = s.mode === "phase" ? (l = n.runs[s.runId]) == null ? void 0 : l.phases[s.instanceId] : void 0, i = e && s.mode === "all" && oi(e) ? e.failure ?? e.recordedError ?? {
     detail: "",
@@ -4130,14 +4138,14 @@ function nc(e, t, s, n) {
       i.agent,
       i.detail || "No run failure reason was recorded."
     ].filter(Boolean).join(" · ") : "",
-    headline: sc(e),
-    modeLabel: zl[t],
+    headline: nc(e),
+    modeLabel: Yl[t],
     filterLabel: s.mode === "all" ? "All events" : `Run ${s.runId} -- phase ${(r == null ? void 0 : r.name) ?? s.instanceId} (${s.instanceId}${r != null && r.attempt ? `, attempt ${r.attempt}` : ""})`,
     clearLabel: e ? `Clear displayed logs for ${e.runId}` : "Clear displayed logs",
     clearDisabledReason: e ? "" : "No ADW run is selected, so there is nothing run-scoped to clear."
   };
 }
-class rc {
+class ic {
   constructor(t) {
     j(this, "state", Pl());
     j(this, "selected", { runId: null, pinReleased: !1 });
@@ -4233,7 +4241,7 @@ class rc {
   }
   onSupervisorPage(t) {
     var s, n;
-    (n = (s = this.deps.clock).align) == null || n.call(s, t.server_now), this.supervisorEvents = t.supervisor_events, this.supervisorGaps = t.gaps, this.publish();
+    (n = (s = this.deps.clock).align) == null || n.call(s, t.server_now), this.supervisorEvents = zl(t), this.supervisorGaps = t.gaps, this.publish();
   }
   supervisorView(t) {
     const s = this.supervisorCorrelate && t !== null, n = ql(this.supervisorEvents, {
@@ -4272,7 +4280,7 @@ class rc {
   }
   view() {
     const t = this.selected.runId ? this.state.runs[this.selected.runId] : void 0, s = this.deps.selection.mode(this.selected, this.runs()), n = this.filter.mode === "phase" && this.filter.runId === (t == null ? void 0 : t.runId) ? this.filter.instanceId : null, r = this.deps.renderer.render(
-      ec(
+      tc(
         t,
         this.deps.clock.now(),
         this.timeoutSeconds * 1e3,
@@ -4296,7 +4304,7 @@ class rc {
       dadsComputerFilterAvailable: i.some(Ol),
       dadsComputerVisibleRuns: o.length,
       supervisor: this.supervisorView((t == null ? void 0 : t.runId) ?? null),
-      ...nc(t, s, this.filter, this.state)
+      ...rc(t, s, this.filter, this.state)
     };
   }
   publish() {
@@ -4305,7 +4313,7 @@ class rc {
     for (const s of this.listeners) s(t);
   }
 }
-class ic {
+class oc {
   constructor(t) {
     this.runId = t;
   }
@@ -4323,7 +4331,7 @@ class ic {
 function Os(e) {
   return `${Math.max(0, Math.round(e / 1e3))}s`;
 }
-class oc {
+class lc {
   evaluate(t, s, n) {
     if (!t.started || t.terminal) return null;
     if (t.waitDeadlineAt !== null) {
@@ -4338,14 +4346,14 @@ class oc {
     } : null;
   }
 }
-class lc {
+class cc {
   async getJSON(t) {
     const s = await fetch(t, { cache: "no-store" });
     if (!s.ok) throw new Error(`HTTP ${s.status} from ${t}`);
     return s.json();
   }
 }
-class cc {
+class ac {
   set(t, s) {
     return window.setTimeout(t, s);
   }
@@ -4353,7 +4361,7 @@ class cc {
     window.clearTimeout(t);
   }
 }
-class ac {
+class uc {
   constructor() {
     j(this, "offset", 0);
   }
@@ -4365,18 +4373,18 @@ class ac {
     return Date.now() + this.offset;
   }
 }
-class uc {
+class fc {
   setVisible() {
   }
 }
-class fc {
+class dc {
   get() {
     return 0;
   }
   set() {
   }
 }
-class dc {
+class hc {
   constructor(t, s, n) {
     j(this, "listeners", /* @__PURE__ */ new Set());
     j(this, "cursor", null);
@@ -4445,7 +4453,7 @@ class dc {
     }
   }
 }
-class hc {
+class pc {
   constructor() {
     j(this, "lastGood", { runId: "", columns: [], rows: [] });
   }
@@ -4473,13 +4481,13 @@ class hc {
     }
   }
 }
-const pc = { class: "adwdbg-log" }, gc = { class: "adwdbg-log-head" }, mc = { class: "adwdbg-log-label" }, _c = {
+const gc = { class: "adwdbg-log" }, mc = { class: "adwdbg-log-head" }, _c = { class: "adwdbg-log-label" }, bc = {
   key: 0,
   class: "adwdbg-log-line adwdbg-failure-detail"
-}, bc = {
+}, wc = {
   key: 0,
   class: "adwdbg-log-empty"
-}, wc = ["data-kind", "data-run"], vc = /* @__PURE__ */ qe({
+}, vc = ["data-kind", "data-run"], yc = /* @__PURE__ */ qe({
   __name: "LogPane",
   props: {
     lines: {},
@@ -4495,12 +4503,12 @@ const pc = { class: "adwdbg-log" }, gc = { class: "adwdbg-log-head" }, mc = { cl
     }
     return zt(() => t.lines.length, async () => {
       n.value && (await yr(), s.value && (s.value.scrollTop = s.value.scrollHeight));
-    }, { immediate: !0 }), (i, o) => (P(), B("div", pc, [
-      H("div", gc, [
-        H("span", mc, J(i.label), 1),
+    }, { immediate: !0 }), (i, o) => (P(), B("div", gc, [
+      H("div", mc, [
+        H("span", _c, J(i.label), 1),
         H("span", null, J(i.lines.length) + " line" + J(i.lines.length === 1 ? "" : "s") + J(n.value ? "" : " · paused (scroll to bottom to follow)"), 1)
       ]),
-      i.failureDetail ? (P(), B("div", _c, J(i.failureDetail), 1)) : $e("", !0),
+      i.failureDetail ? (P(), B("div", bc, J(i.failureDetail), 1)) : $e("", !0),
       H("div", {
         ref_key: "host",
         ref: s,
@@ -4508,21 +4516,21 @@ const pc = { class: "adwdbg-log" }, gc = { class: "adwdbg-log-head" }, mc = { cl
         role: "log",
         onScroll: r
       }, [
-        i.lines.length === 0 ? (P(), B("div", bc, "No ADW events to show.")) : $e("", !0),
+        i.lines.length === 0 ? (P(), B("div", wc, "No ADW events to show.")) : $e("", !0),
         (P(!0), B(ee, null, at(i.lines, (l) => (P(), B("div", {
           key: l.eventId,
           class: "adwdbg-log-line",
           "data-kind": l.kind,
           "data-run": l.runId
-        }, J(l.text), 9, wc))), 128))
+        }, J(l.text), 9, vc))), 128))
       ], 34)
     ]));
   }
-}), At = 78, yc = 170, kt = 40, fn = 22, Ms = 11;
+}), At = 78, xc = 170, kt = 40, fn = 22, Ms = 11;
 function Ks(e, t) {
   return (e + 0.5) / Math.max(1, t) * 100;
 }
-function xc(e) {
+function Sc(e) {
   return 100 / Math.max(1, e);
 }
 function is(e) {
@@ -4531,14 +4539,14 @@ function is(e) {
 function li(e) {
   return fn * 2 + Math.max(1, e) * kt;
 }
-function Sc(e, t, s) {
+function Ac(e, t, s) {
   const n = is(e) - Ms, r = t === null ? li(s) - fn / 2 : is(Math.max(e, t)) + Ms;
   return { top: n, height: Math.max(Ms * 2, r - n) };
 }
-function Ac(e, t) {
+function Ic(e, t) {
   return e === t ? "self" : e < t ? "right" : "left";
 }
-const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
+const Cc = ["data-status"], $c = /* @__PURE__ */ qe({
   __name: "ActivationBar",
   props: {
     from: {},
@@ -4547,14 +4555,14 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
     status: {}
   },
   setup(e) {
-    const t = e, s = nt(() => Sc(t.from, t.to, t.rows));
+    const t = e, s = nt(() => Ac(t.from, t.to, t.rows));
     return (n, r) => (P(), B("span", {
       class: Ve(["sd-bar", { "sd-bar-open": n.to === null }]),
       "data-status": n.status,
       style: pe({ top: `${s.value.top}px`, height: `${s.value.height}px` })
-    }, null, 14, Ic));
+    }, null, 14, Cc));
   }
-}), $c = ["data-lifeline"], Ec = /* @__PURE__ */ qe({
+}), Ec = ["data-lifeline"], Tc = /* @__PURE__ */ qe({
   __name: "Lifeline",
   props: {
     column: {},
@@ -4568,19 +4576,19 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
       style: pe({ left: `${t.centre}%` })
     }, [
       s[0] || (s[0] = H("span", { class: "sd-lifeline" }, null, -1)),
-      t.column.activeFrom !== null && t.column.activeFrom !== void 0 ? (P(), tt(Cc, {
+      t.column.activeFrom !== null && t.column.activeFrom !== void 0 ? (P(), tt($c, {
         key: 0,
         from: t.column.activeFrom,
         to: t.column.activeTo ?? null,
         rows: t.rows,
         status: t.column.status
       }, null, 8, ["from", "to", "rows", "status"])) : $e("", !0)
-    ], 12, $c));
+    ], 12, Ec));
   }
-}), Tc = ["data-kind", "data-status", "data-row"], Oc = ["title"], Mc = {
+}), Oc = ["data-kind", "data-status", "data-row"], Mc = ["title"], Rc = {
   key: 1,
   class: "sd-label-text"
-}, Rc = /* @__PURE__ */ qe({
+}, Pc = /* @__PURE__ */ qe({
   __name: "MessageArrow",
   props: {
     row: {},
@@ -4589,11 +4597,11 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
   },
   emits: ["select"],
   setup(e, { emit: t }) {
-    const s = e, n = t, r = nt(() => Ac(s.row.from, s.row.to)), i = nt(() => {
+    const s = e, n = t, r = nt(() => Ic(s.row.from, s.row.to)), i = nt(() => {
       const o = `${is(s.index) - kt * 0.62}px`, l = `${kt}px`, a = Ks(s.row.from, s.count);
       if (r.value === "self") {
         const d = s.row.from === s.count - 1 ? 0.46 : 0.92;
-        return { top: o, height: l, left: `${a}%`, width: `${xc(s.count) * d}%` };
+        return { top: o, height: l, left: `${a}%`, width: `${Sc(s.count) * d}%` };
       }
       const f = Ks(s.row.to, s.count);
       return { top: o, height: l, left: `${Math.min(a, f)}%`, width: `${Math.abs(f - a)}%` };
@@ -4614,8 +4622,8 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
           class: "sd-label-text sd-failed-arrow",
           type: "button",
           onClick: l[0] || (l[0] = (a) => n("select"))
-        }, J(o.row.text), 1)) : (P(), B("span", Mc, J(o.row.text), 1))
-      ], 8, Oc),
+        }, J(o.row.text), 1)) : (P(), B("span", Rc, J(o.row.text), 1))
+      ], 8, Mc),
       H("div", {
         class: "sd-line",
         "aria-hidden": "true",
@@ -4623,9 +4631,9 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
       }, l[2] || (l[2] = [
         H("span", { class: "sd-head" }, null, -1)
       ]))
-    ], 14, Tc));
+    ], 14, Oc));
   }
-}), Pc = ["data-status", "data-instance", "data-edge", "data-participant", "title", "aria-pressed"], Dc = { class: "sd-name" }, Fc = { class: "sd-status" }, Gn = /* @__PURE__ */ qe({
+}), Dc = ["data-status", "data-instance", "data-edge", "data-participant", "title", "aria-pressed"], Fc = { class: "sd-name" }, kc = { class: "sd-status" }, Gn = /* @__PURE__ */ qe({
   __name: "ParticipantBox",
   props: {
     column: {},
@@ -4649,21 +4657,21 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
       "aria-pressed": i.column.selected,
       onClick: o[0] || (o[0] = (l) => n("select", i.column))
     }, [
-      H("span", Dc, [
+      H("span", Fc, [
         St(J(i.column.name), 1),
         i.column.attempt && i.column.attempt > 1 ? (P(), B(ee, { key: 0 }, [
           St(" · attempt " + J(i.column.attempt), 1)
         ], 64)) : $e("", !0)
       ]),
-      H("span", Fc, [
+      H("span", kc, [
         St(J(i.column.statusLabel), 1),
         i.column.detail ? (P(), B(ee, { key: 0 }, [
           St(" · " + J(i.column.detail), 1)
         ], 64)) : $e("", !0)
       ])
-    ], 10, Pc));
+    ], 10, Dc));
   }
-}), kc = /* @__PURE__ */ qe({
+}), Nc = /* @__PURE__ */ qe({
   __name: "TimeAxis",
   props: {
     rows: {}
@@ -4681,7 +4689,7 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
       }, J(n.elapsed), 5))), 128))
     ], 4));
   }
-}), Nc = { class: "sd" }, Lc = { class: "sd-tools" }, Hc = { class: "sd-zoom-value" }, jc = { class: "sd-hint" }, Bc = { class: "sd-frozen" }, Wc = /* @__PURE__ */ qe({
+}), Lc = { class: "sd" }, Hc = { class: "sd-tools" }, jc = { class: "sd-zoom-value" }, Bc = { class: "sd-hint" }, Wc = { class: "sd-frozen" }, Uc = /* @__PURE__ */ qe({
   __name: "SequenceDiagram",
   props: {
     model: {},
@@ -4696,19 +4704,19 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
         l.value = v.isIntersecting;
       }, { root: i.value }), a.observe(o.value));
     }), ln(() => a == null ? void 0 : a.disconnect());
-    const f = nt(() => Math.max(1, s.model.columns.length)), d = nt(() => s.model.rows.length), p = nt(() => `${At + f.value * yc}px`);
+    const f = nt(() => Math.max(1, s.model.columns.length)), d = nt(() => s.model.rows.length), p = nt(() => `${At + f.value * xc}px`);
     function g(v) {
       v.kind === "runner" ? n("runner-click") : n("phase-click", v.instanceId);
     }
-    return (v, E) => (P(), B("div", Nc, [
-      H("div", Lc, [
+    return (v, E) => (P(), B("div", Lc, [
+      H("div", Hc, [
         H("button", {
           type: "button",
           class: "sd-zoom",
           "aria-label": "Zoom out",
           onClick: E[0] || (E[0] = (I) => r.value = Math.max(0.4, r.value - 0.1))
         }, "-"),
-        H("span", Hc, J(Math.round(r.value * 100)) + "%", 1),
+        H("span", jc, J(Math.round(r.value * 100)) + "%", 1),
         H("button", {
           type: "button",
           class: "sd-zoom",
@@ -4720,7 +4728,7 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
           class: "sd-zoom",
           onClick: E[2] || (E[2] = (I) => r.value = 1)
         }, "Reset"),
-        H("span", jc, J(v.hint), 1)
+        H("span", Bc, J(v.hint), 1)
       ]),
       H("div", {
         ref_key: "scroller",
@@ -4731,7 +4739,7 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
           class: "sd-canvas",
           style: pe({ zoom: r.value, minWidth: p.value })
         }, [
-          H("div", Bc, [
+          H("div", Wc, [
             H("div", {
               class: Ve(["sd-titles sd-titles-top", { "sd-pinned": !l.value }]),
               style: pe({ paddingLeft: `${He(At)}px` })
@@ -4747,20 +4755,20 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
               class: "sd-body",
               style: pe({ height: `${He(li)(d.value)}px` })
             }, [
-              be(kc, {
+              be(Nc, {
                 rows: v.model.rows
               }, null, 8, ["rows"]),
               H("div", {
                 class: "sd-plot",
                 style: pe({ left: `${He(At)}px` })
               }, [
-                (P(!0), B(ee, null, at(v.model.columns, (I, W) => (P(), tt(Ec, {
+                (P(!0), B(ee, null, at(v.model.columns, (I, W) => (P(), tt(Tc, {
                   key: I.instanceId,
                   column: I,
                   centre: He(Ks)(W, f.value),
                   rows: d.value
                 }, null, 8, ["column", "centre", "rows"]))), 128)),
-                (P(!0), B(ee, null, at(v.model.rows, (I, W) => (P(), tt(Rc, {
+                (P(!0), B(ee, null, at(v.model.rows, (I, W) => (P(), tt(Pc, {
                   key: I.id,
                   row: I,
                   index: W,
@@ -4787,30 +4795,30 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
       ], 512)
     ]));
   }
-}), Uc = {
+}), Vc = {
   key: 0,
   class: "adwseq",
   "aria-label": "ADW run sequence diagram"
-}, Vc = { class: "adwseq-head" }, Kc = { "data-field": "headline" }, Gc = ["data-run-status"], qc = {
+}, Kc = { class: "adwseq-head" }, Gc = { "data-field": "headline" }, qc = ["data-run-status"], Jc = {
   key: 0,
   class: "adwdbg-warn",
   "data-warning": "connection",
   role: "status"
-}, Jc = {
+}, zc = {
   key: 1,
   class: "adwdbg-warn",
   "data-warning": "feed",
   role: "status"
-}, zc = {
+}, Yc = {
   key: 2,
   class: "adwdbg-warn",
   "data-warning": "render",
   role: "alert"
-}, Yc = { class: "adwseq-stage" }, Xc = {
+}, Xc = { class: "adwseq-stage" }, Zc = {
   key: 1,
   class: "adwdbg-idle",
   "data-field": "idle"
-}, Zc = ["aria-label"], qn = "@all", Qc = /* @__PURE__ */ qe({
+}, Qc = ["aria-label"], qn = "@all", ea = /* @__PURE__ */ qe({
   __name: "RunSequencePanel",
   props: {
     controller: {}
@@ -4830,26 +4838,26 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
     function o() {
       n.value && i(n.value);
     }
-    return (l, a) => s.value ? (P(), B("section", Uc, [
-      H("header", Vc, [
-        H("strong", Kc, J(s.value.headline), 1),
+    return (l, a) => s.value ? (P(), B("section", Vc, [
+      H("header", Kc, [
+        H("strong", Gc, J(s.value.headline), 1),
         s.value.runStatus ? (P(), B("span", {
           key: 0,
           class: "adwdbg-chip",
           "data-run-status": s.value.runStatus,
           "data-field": "status"
-        }, J(s.value.runStatus), 9, Gc)) : $e("", !0)
+        }, J(s.value.runStatus), 9, qc)) : $e("", !0)
       ]),
-      s.value.connection.status === "disconnected" ? (P(), B("p", qc, " Event feed disconnected (attempt " + J(s.value.connection.attempts) + "): " + J(s.value.connection.reason) + ". Showing the last events received. ", 1)) : s.value.connection.status === "degraded" ? (P(), B("p", Jc, " The ADW trace cannot be read: " + J(s.value.connection.reason), 1)) : $e("", !0),
-      s.value.renderError ? (P(), B("p", zc, " Diagram could not be redrawn (" + J(s.value.renderError) + "). Showing the last good diagram. ", 1)) : $e("", !0),
-      H("div", Yc, [
-        s.value.diagram.columns.length ? (P(), tt(Wc, {
+      s.value.connection.status === "disconnected" ? (P(), B("p", Jc, " Event feed disconnected (attempt " + J(s.value.connection.attempts) + "): " + J(s.value.connection.reason) + ". Showing the last events received. ", 1)) : s.value.connection.status === "degraded" ? (P(), B("p", zc, " The ADW trace cannot be read: " + J(s.value.connection.reason), 1)) : $e("", !0),
+      s.value.renderError ? (P(), B("p", Yc, " Diagram could not be redrawn (" + J(s.value.renderError) + "). Showing the last good diagram. ", 1)) : $e("", !0),
+      H("div", Xc, [
+        s.value.diagram.columns.length ? (P(), tt(Uc, {
           key: 0,
           model: s.value.diagram,
           hint: "Click a phase to open its console; click it again to close.",
           onPhaseClick: a[0] || (a[0] = (f) => i(f)),
           onRunnerClick: a[1] || (a[1] = (f) => i(qn))
-        }, null, 8, ["model"])) : (P(), B("p", Xc, J(s.value.connection.status === "connecting" ? "Loading the run…" : "This run has not started a step yet."), 1)),
+        }, null, 8, ["model"])) : (P(), B("p", Zc, J(s.value.connection.status === "connecting" ? "Loading the run…" : "This run has not started a step yet."), 1)),
         n.value ? (P(), B("div", {
           key: 2,
           class: "adwseq-popup",
@@ -4863,22 +4871,22 @@ const Ic = ["data-status"], Cc = /* @__PURE__ */ qe({
             "aria-label": "Close console",
             onClick: a[2] || (a[2] = (f) => o())
           }, "×"),
-          be(vc, {
+          be(yc, {
             lines: s.value.lines,
             label: s.value.filterLabel,
             "failure-detail": s.value.failureDetail,
             tall: !1
           }, null, 8, ["lines", "label", "failure-detail"])
-        ], 8, Zc)) : $e("", !0)
+        ], 8, Qc)) : $e("", !0)
       ])
     ])) : $e("", !0);
   }
 });
-function sa(e, t) {
-  const s = new cc();
+function na(e, t) {
+  const s = new ac();
   let n = !0;
-  const r = new rc({
-    source: new dc(new lc(), s, {
+  const r = new ic({
+    source: new hc(new cc(), s, {
       url: t.url,
       activeMs: 1500,
       idleMs: 15e3,
@@ -4886,16 +4894,16 @@ function sa(e, t) {
       retryMaxMs: 15e3,
       isActive: () => n && document.visibilityState !== "hidden"
     }),
-    selection: new ic(t.runId),
-    stall: new oc(),
-    renderer: new hc(),
-    cleared: new fc(),
-    legacy: new uc(),
-    clock: new ac(),
+    selection: new oc(t.runId),
+    stall: new lc(),
+    renderer: new pc(),
+    cleared: new dc(),
+    legacy: new fc(),
+    clock: new uc(),
     timer: s
   }), i = r.subscribe((l) => {
     n = l.runStatus === "running" || l.runStatus === null;
-  }), o = Cl(Qc, { controller: r });
+  }), o = Cl(ea, { controller: r });
   return o.mount(e), r.start(), {
     controller: r,
     unmount() {
@@ -4904,5 +4912,5 @@ function sa(e, t) {
   };
 }
 export {
-  sa as mountRunSequence
+  na as mountRunSequence
 };

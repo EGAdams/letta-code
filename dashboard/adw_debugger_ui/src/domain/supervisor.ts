@@ -3,7 +3,7 @@
 // Correlation uses only the ids the sources already recorded (the ADW run id,
 // the post-office task id, the Bridge task id, the request id). A record with
 // none of them is shown under "everything", never guessed onto a run.
-import type { SupervisorEvent } from "../contracts";
+import type { SupervisorEvent, SupervisorPage } from "../contracts";
 
 export interface SupervisorFilter {
   agent: string; // "" = every agent
@@ -85,4 +85,15 @@ export function awakeState(events: SupervisorEvent[]): string {
   for (let i = events.length - 1; i >= 0; i -= 1)
     if (events[i].kind === "status") return events[i].state;
   return "";
+}
+
+/** The supervisors' records plus the tasks that have gone quiet, oldest first. */
+export function withStalled(page: SupervisorPage): SupervisorEvent[] {
+  const stalled = (page.agent_events ?? []).filter(
+    (event) => event.kind === "task.stalled",
+  );
+  if (!stalled.length) return page.supervisor_events;
+  return [...page.supervisor_events, ...stalled].sort(
+    (a, b) => Date.parse(a.at) - Date.parse(b.at),
+  );
 }

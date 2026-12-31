@@ -216,6 +216,8 @@ export interface SupervisorPage {
   machine: string;
   server_now: string;
   supervisor_events: SupervisorEvent[];
+  /** Agent task records from the same read; only the stalled ones are shown with the supervisors'. */
+  agent_events?: SupervisorEvent[];
   gaps: string[];
 }
 
