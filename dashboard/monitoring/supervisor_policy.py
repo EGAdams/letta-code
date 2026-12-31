@@ -114,6 +114,7 @@ class TaskEscalationState:
     last_observed_at: float | None = None
     events: list[dict] = field(default_factory=list)
     failure: dict | None = None
+    completed_at: float | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -127,6 +128,7 @@ class TaskEscalationState:
             "last_observed_at": self.last_observed_at,
             "events": self.events[-MAX_EVENTS:],
             "failure": self.failure,
+            "completed_at": self.completed_at,
         }
 
     @classmethod
@@ -173,7 +175,7 @@ def evaluate_task(
     if status in FAILED_STATUSES:
         return _failed(task, prior, status, attempts, now)
     if status not in ("queued", "pending", "running", "claimed"):
-        return TaskEscalationState(last_status=status, last_attempts=attempts)
+        return TaskEscalationState(last_status=status, last_attempts=attempts, completed_at=_success_time(task, status))
     if age is None:
         return replace(prior, last_status=status, last_attempts=attempts,
                        observation_error="No valid queue/progress timestamp; task health is unknown.")
@@ -214,6 +216,13 @@ def evaluate_task(
         no_progress_cycles=min(no_progress, 2), last_progress=progress,
         last_observed_at=now, events=events[-MAX_EVENTS:],
     )
+
+
+def _success_time(task: dict, status: str) -> float | None:
+    """When a successful task ended, from the ledger, so the dashboard can say so. A cancel is not news."""
+    if status not in ("succeeded", "completed"):
+        return None
+    return epoch(task.get("completed_at") or task.get("last_update"))
 
 
 def _failed(task: dict, prior: TaskEscalationState, status: str, attempts: float | None,

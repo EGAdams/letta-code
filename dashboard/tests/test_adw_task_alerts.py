@@ -3,6 +3,9 @@ import json
 
 import receptionist_alerts
 from adw_task_alerts import AdwTaskAlertSource
+from monitoring import adw_supervisor
+from monitoring.supervisor_contracts import LedgerObservation, TaskObservation
+from monitoring.supervisor_policy import Thresholds
 
 NOW = 1_800_000_000.0
 
@@ -82,7 +85,7 @@ def test_an_ok_tier_entry_produces_no_card(tmp_path):
 def test_a_recent_successful_task_becomes_a_completion_card(tmp_path):
     source = _source(tmp_path, [], clock=NOW)
     state = json.loads((tmp_path / 'adw_supervisor_state.json').read_text())
-    state['tasks'] = {'t_done': {'last_status': 'completed', 'last_observed_at': NOW - 5}}
+    state['tasks'] = {'t_done': {'last_status': 'completed', 'completed_at': NOW - 5}}
     (tmp_path / 'adw_supervisor_state.json').write_text(json.dumps(state))
     out = source.alerts()
     assert len(out['alerts']) == 1
@@ -95,7 +98,7 @@ def test_a_recent_successful_task_becomes_a_completion_card(tmp_path):
 def test_old_successful_task_is_not_presented_as_new(tmp_path):
     source = _source(tmp_path, [], clock=NOW)
     state = json.loads((tmp_path / 'adw_supervisor_state.json').read_text())
-    state['tasks'] = {'t_old': {'last_status': 'succeeded', 'last_observed_at': NOW - 86401}}
+    state['tasks'] = {'t_old': {'last_status': 'succeeded', 'completed_at': NOW - 86401}}
     (tmp_path / 'adw_supervisor_state.json').write_text(json.dumps(state))
     assert source.alerts()['alerts'] == []
 
@@ -187,3 +190,36 @@ def test_a_private_or_unnamed_agents_error_stays_out_of_the_prompt_and_says_wher
 def test_unreadable_telemetry_text_is_redacted(tmp_path):
     alert = {**UNREADABLE, 'observation_error': 'could not open https://user:hunter22@host/x'}
     assert 'hunter22' not in _source(tmp_path, [alert]).alerts()['alerts'][0]['spoken']
+
+
+class _Ledger:
+    def __init__(self):
+        self.row = {}
+
+    def read(self, now):
+        return LedgerObservation(tasks=[TaskObservation(**self.row)], updated_at=now, source='test')
+
+
+def test_stall_failure_and_completion_go_from_the_supervisor_to_the_card(tmp_path, monkeypatch):
+    """The real supervisor cycle writes the state the card source reads; no hand-written state."""
+    monkeypatch.setattr(adw_supervisor, '_worker_lanes', lambda now: [])
+    monkeypatch.setattr(adw_supervisor, '_worker_diagnostic', lambda tasks, now: {})
+    ledger, state = _Ledger(), tmp_path / 'state.json'
+
+    def cards(now, **row):
+        ledger.row = {'id': 't_abc123', 'agent': 'x', **row}
+        adw_supervisor.run_cycle(ledger_path=tmp_path / 'ledger.json', state_path=state,
+                                 thresholds=Thresholds(), now=now, reader=ledger)
+        source = AdwTaskAlertSource(state, tmp_path / 'acks.json', clock=lambda: now)
+        return [c['stage'] for c in source.alerts()['alerts']]
+
+    running = {'status': 'running', 'started_at': NOW, 'last_progress_at': NOW}
+    assert cards(NOW + 60, **running) == []
+    assert cards(NOW + 121, **running) == ['task_warn']
+    assert cards(NOW + 301, **running) == ['task_recommend']
+    assert cards(NOW + 601, **running) == ['task_diagnose']
+    done = {'status': 'succeeded', 'completed_at': NOW + 620}
+    assert cards(NOW + 640, **done) == ['task_completed']
+    assert cards(NOW + 660, **done) == ['task_completed']
+    assert cards(NOW + 700, status='failed', completed_at=NOW + 690, error='boom') == ['task_failed']
+    assert cards(NOW + 720, status='cancelled', completed_at=NOW + 710) == []

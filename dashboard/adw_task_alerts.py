@@ -93,7 +93,7 @@ class AdwTaskAlertSource:
             status = str(failure.get('status') or 'failed')
             ended = failure.get('ended_at')
             card_id = f"adw-{task_id}-failed-{int(ended) if isinstance(ended, (int, float)) else 'unknown'}"
-            return {'id': card_id, 'kind': 'task_failed', 'task_id': task_id, 'severity': 'urgent',
+            return {'id': card_id, 'kind': 'task_failed', 'stage': 'task_failed', 'task_id': task_id, 'severity': 'urgent',
                     'title': f"ADW supervisor: task {task_id} {status} (URGENT)",
                     'speech': f"{subject} {'timed out' if 'timeout' in status or status == 'timed_out' else 'failed'}.",
                     'spoken': str(failure.get('message') or last_message or f'Task {task_id} ended {status}.'),
@@ -116,7 +116,7 @@ class AdwTaskAlertSource:
         # RECOMMENDATION_TEXT in supervisor_policy.py) -- unlike recommend/diagnose/incident, it
         # never asks a human or agent to do anything yet, so the dashboard must not offer to
         # dispatch a remediation agent against it.
-        return {'id': f"adw-{task_id}-{tier}", 'kind': f'task_{tier}', 'task_id': task_id, 'severity': severity,
+        return {'id': f"adw-{task_id}-{tier}", 'kind': f'task_{tier}', 'stage': f'task_{tier}', 'task_id': task_id, 'severity': severity,
                 'title': title, 'speech': f'{subject} {what}.',
                 'spoken': str(last_message or f'Task {task_id} {what}.'), 'actionable': tier != 'warn'}
 
@@ -155,16 +155,20 @@ class AdwTaskAlertSource:
             status = task.get('last_status')
             if status not in {'succeeded', 'completed'}:
                 continue
-            completed_at = task.get('last_observed_at')
+            completed_at = task.get('completed_at')
             if not isinstance(completed_at, (int, float)) or now - completed_at > COMPLETION_RECENT_SECONDS:
                 continue
             cards.append({
                 'id': f'adw-{task_id}-completed-{int(completed_at)}',
                 'kind': 'task_completed',
+                'stage': 'task_completed',
                 'task_id': task_id,
                 'severity': 'notice',
+                'outcome': 'succeeded',
+                'actionable': False,
                 'title': f'ADW supervisor: task {task_id} completed',
                 'spoken': f'Task {task_id} completed successfully.',
+                'speech': f'Task {task_id[2:8]} finished.',
             })
         return cards
 

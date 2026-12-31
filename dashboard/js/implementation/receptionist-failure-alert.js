@@ -103,11 +103,14 @@ export class ReceptionistFailureAlert {
         needsOwner: alert.needs_owner || "",
         requestId: alert.request_id || "",
         early: EARLY_KINDS.has(alert.kind),
+        // Where a watched task has got to (stuck at 2, 5, 10 minutes; failed; finished).
+        stage: alert.stage || "",
       };
       const existing = live.get(key);
       if (existing) {
         existing.sources.push(item);
         existing.needsOwner ||= item.needsOwner;
+        existing.stage ||= item.stage;
         existing.requestId ||= item.requestId;
         if (item.outcome !== "succeeded") existing.outcome = item.outcome;
         if (existing.early && !item.early) {
@@ -161,7 +164,13 @@ export class ReceptionistFailureAlert {
         this._hidden.delete(key);
         this._early.delete(key);
       }
-      const shown = this._cards.get(key);
+      let shown = this._cards.get(key);
+      if (shown && shown._alert.stage !== alert.stage) {
+        // The same task has moved on: a new card, said again.
+        this._removeCard(shown);
+        this._cards.delete(key);
+        shown = undefined;
+      }
       if (shown && shown._alert.needsOwner !== alert.needsOwner) {
         // Who has to act has changed. Same alert, so it is redrawn and not said again.
         this._removeCard(shown);
@@ -170,7 +179,8 @@ export class ReceptionistFailureAlert {
       if (this._cards.has(key) || this._hidden.has(key)) continue;
       if (alert.early) this._early.add(key);
       this._cards.set(key, this._card(key, alert));
-      if (this._firstHearing(alert.early ? `${key}:early` : key))
+      const heardAs = alert.stage ? `${key}:${alert.stage}` : key;
+      if (this._firstHearing(alert.early ? `${key}:early` : heardAs))
         this._announce(alert);
     }
     this._syncBar();

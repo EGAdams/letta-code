@@ -917,3 +917,32 @@ describe("ReceptionistFailureAlert — Execute agent", () => {
     expect(status.textContent).toContain("stopped watching");
   });
 });
+
+describe("a watched task that moves on", () => {
+  const at = (stage, id) => ({
+    ok: true,
+    errors: [],
+    alerts: [{ id, agent: "adw_tasks", task_id: "t_1", stage, title: stage }],
+  });
+
+  test("gets a new card, said again, at each stage", async () => {
+    const t = setup(at("task_warn", "a"));
+    await t.alert.poll();
+    for (const [stage, id] of [
+      ["task_recommend", "b"],
+      ["task_diagnose", "c"],
+      ["task_completed", "d"],
+    ]) {
+      t.set(at(stage, id));
+      await t.alert.poll();
+      await t.alert.poll();
+    }
+    expect(t.cards().length).toBe(1);
+    expect(t.notified.map(([title]) => title)).toEqual([
+      "task_warn",
+      "task_recommend",
+      "task_diagnose",
+      "task_completed",
+    ]);
+  });
+});
