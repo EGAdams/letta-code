@@ -187,7 +187,7 @@ class EgBooksReader:
     def __init__(self, connect: Callable[[], IConnection], database: str, org_id: int = EG_ORG_ID):
         self._connect = connect
         self._database = database
-        self._org_id = org_id
+        self._org_id = validate_eg_org_id(org_id)
 
     def _select(self, sql: str, params: tuple = ()) -> list[dict]:
         if not sql.lstrip().upper().startswith("SELECT") or ";" in sql:

@@ -155,3 +155,12 @@ def test_the_month_route_names_the_bank_but_never_the_statement_file(monkeypatch
     assert [t["bank"] for t in month["transactions"]] == ["Chase", "", "", ""]
     said = json.dumps(month)
     assert "private-name" not in said and "source_file" not in said and "raw_data" not in said
+
+
+@pytest.mark.parametrize("org_id", [1, "1"])
+def test_january_reader_rejects_rol_before_connecting(org_id):
+    def connect():
+        pytest.fail("EG reader attempted to connect for ROL")
+
+    with pytest.raises(PermissionError, match="scoped to org 3"):
+        eg_books.EgBooksReader(connect, "eg_adams_finance", org_id).month("2025-01")
