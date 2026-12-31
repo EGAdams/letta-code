@@ -65,6 +65,10 @@ def sources() -> dict[str, IAlertSource]:
             'adw_tasks': adw_task_alerts.from_environment()}
 
 
+#: The repair agent has no Bridge access, so a Bridge record is never its to fix.
+OWNER_ONLY = "The repair agent cannot read the Bridge, so this is for the request's owner."
+
+
 def collect(bridges: dict[str, IAlertSource] | None = None, repairs: IRepairHolds | None = None) -> dict[str, Any]:
     """Every pending alert, each tagged with whose it is. Never raises.
 
@@ -92,6 +96,9 @@ def collect(bridges: dict[str, IAlertSource] | None = None, repairs: IRepairHold
             log.exception('could not check which alerts may be repaired')
             for item in [*alerts, *errors]:
                 item['needs_owner'] = HOLDS_BROKEN
+    for alert in alerts:
+        if alert['agent'] == 'bridge' and alert.get('outcome') != 'succeeded':
+            alert.setdefault('needs_owner', OWNER_ONLY)
     return {'ok': True, 'alerts': alerts, 'errors': errors}
 
 

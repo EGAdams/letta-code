@@ -506,3 +506,13 @@ def test_clearing_nothing_writes_nothing(tmp_path):
     service, _ = _repairs(tmp_path)
     service.cleared(['toyota:unreadable'])
     assert not (tmp_path / 'state.json').exists()
+
+
+def test_a_repair_named_only_by_a_card_id_is_not_repaired(tmp_path):
+    repair = 't_' + 'a' * 24
+    (tmp_path / 'state.json').write_text(json.dumps({'task:x': {'status': 'submitted', 'task_id': repair}}))
+    service, runner = _repairs(tmp_path)
+    for extra in ({}, {'task_id': f'adw-{repair}-failed-1'}):
+        key = 'bridge:al_1' if extra else f'task:{repair}'
+        assert _click(service, key, **extra)['error'] == 'repair_needs_owner'
+    assert runner.calls == []

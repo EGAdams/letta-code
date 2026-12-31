@@ -154,3 +154,12 @@ def test_collect_passes_the_request_an_alert_is_about():
     receptionist_alerts.collect({'bridge': _Fake('B', {'ok': True, 'alerts': [
         {'id': 'al_1', 'spoken': 's', 'request_id': 'rq_1'}, {'id': 'al_2', 'spoken': 's'}]})}, asked)
     assert asked.request_ids == {'bridge:al_1': 'rq_1'}
+
+
+def test_a_bridge_alert_is_for_its_owner_and_keeps_its_words():
+    out = receptionist_alerts.collect({
+        'bridge': _Fake('Bridge', {'ok': True, 'alerts': [{'id': 'al_1', 'spoken': 'stalled'}]}),
+        'sydney': _Fake('Sydney', {'ok': True, 'alerts': [{'id': 'a1', 'spoken': 'plan failed'}]})})
+    bridge, sydney = out['alerts']
+    assert bridge['needs_owner'] == receptionist_alerts.OWNER_ONLY and bridge['spoken'] == 'stalled'
+    assert 'needs_owner' not in sydney

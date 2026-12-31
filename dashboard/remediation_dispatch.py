@@ -106,6 +106,10 @@ class RemediationDispatchRequest(BaseModel):
     request_id: str = Field(default='', max_length=100)
 
 
+#: A task id inside a card id ("adw-t_…-failed-…").
+TASK_ID = re.compile(r't_[0-9a-f]{24}')
+
+
 class RemediationDispatchService:
     def __init__(self, state_path: Path, runner: IRemediationRunner,
                 registry_path: Path = model_registry.CONFIG_PATH, clock=time.time,
@@ -304,6 +308,9 @@ class RemediationDispatchService:
                         'task_id': other.get('task_id'), 'model_id': other.get('model_id'), 'run_id': other.get('run_id')}
 
             hold = self._hold(state, request.alert_key, request.prompt, request.request_id)
+            named = TASK_ID.search(request.task_id)
+            if hold is None and named:   # the card may name its task only in its own id
+                hold = self._hold(state, f'task:{named[0]}', '')
             if hold is not None:
                 return {'ok': False, 'already_submitted': False, 'needs_owner': True, **hold}
 
