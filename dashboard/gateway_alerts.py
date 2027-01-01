@@ -54,6 +54,8 @@ BRIDGE_KINDS = request_privacy.SYSTEM_KINDS | {'status_loop'}
 #: What a failure is called out loud. The error itself is free text that may hold a credential or somebody's
 #: private words, and speech goes to an online voice service, so only these fixed phrases are ever spoken.
 SPOKEN_REASONS = tuple((re.compile(pattern, re.I), phrase) for pattern, phrase in (
+    (r"\berror_max_turns\b|\bmax(imum)? turns\b", "ran out of turns before finishing"),
+    (r"\bsender is not approved\b", "the sender is not approved"),
     (r"\blease\b.*\b(expired|lost)|\blost (its|the) (lease|worker)\b", "lease expired"),
     (r"\busage limit|\brate limit|\bquota\b", "usage limit reached"),
     (r"\btimed? ?out\b|\btimeout\b", "timed out"),
@@ -62,6 +64,15 @@ SPOKEN_REASONS = tuple((re.compile(pattern, re.I), phrase) for pattern, phrase i
     (r"\bnetwork is unreachable\b|\bconnection (refused|reset)\b|\bname resolution\b", "network problem"),
     (r"^\W*blocked\b", "blocked, waiting for someone"),
     (r"\bwithout changes\b|\bno.changes\b", "finished without changes"),
+))
+
+
+#: What people call each computer. Workers report a network name ("wsl-desktop-2obsqmc-express") nobody says aloud.
+SPOKEN_COMPUTERS = tuple((re.compile(rf'(?:wsl-)?(?:{names})(?:-[a-z]+)?', re.I), spoken) for names, spoken in (
+    ('desktop-2obsqmc|sqmc', 'SQMC'),
+    ('desktop-shdbati|bati', 'BATI'),
+    ('rosemary46|r46', "Mom's computer"),
+    ('dadscomputer', "Dad's computer"),
 ))
 
 
@@ -75,6 +86,11 @@ def _label(value: Any, words: int = 1) -> str:
     return value if named and not KEY_SHAPED.search(value) else ''
 
 
+def _computer(name: str) -> str:
+    """The everyday name of one of EG's computers, or '' for a name not listed."""
+    return next((spoken for pattern, spoken in SPOKEN_COMPUTERS if pattern.fullmatch(name)), '')
+
+
 def _spoken_reason(error: Any) -> str:
     if not isinstance(error, str) or not error.strip() or error.strip() == 'no reason recorded':
         return 'unknown'
@@ -86,6 +102,7 @@ def _failure_speech(alert: dict, details: dict) -> str:
     agent, operation = _label(details.get('agent')), _label(details.get('operation'))
     private = request_privacy.is_private_agent(details.get('agent'))
     host = _label(details.get('machine'), 2) or _label(details.get('host'), 2) or 'unknown'
+    host = _computer(host) or host
     match = re.fullmatch(r't_([0-9a-f]{6,24})', str(alert.get('task_id')))
     suffix = match[1][-6:] if match else 'unknown'
     refused = alert['kind'] == 'task_rejected'
@@ -241,7 +258,9 @@ class GatewayAlertSource:
         elif alert.get('kind') == 'worker_silent':
             quoted = re.match(r"Worker '([^']*)'", str(details.get('worker')))
             worker = _label(quoted[1]) if quoted else ''
-            speech = f"Bridge, {f'worker {worker}' if worker else 'a worker'} stopped checking in."
+            computer = _computer(worker)
+            named = f'the worker on {computer}' if computer else f'worker {worker}' if worker else 'a worker'
+            speech = f'Bridge, {named} stopped checking in.'
         elif short_id:
             label = 'Request' if short_id[1] == 'rq' else 'Task'
             spoken_id = f'{label} {short_id[2][:6]}'

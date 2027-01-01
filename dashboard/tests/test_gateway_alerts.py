@@ -321,3 +321,17 @@ def test_another_accounts_alert_still_says_who_can_read_it(tmp_path, monkeypatch
     foreign = GatewayAlertSource._card(request_privacy.shield_alert(
         {'alert_id': 'a', 'kind': 'request_blocked', 'owner_ref': 'mine', 'problem': BLOCKER, 'details': {'request_id': RQ}}))
     assert 'Ann' not in str(foreign) and 'Its own account can read it.' in foreign['spoken'] and card
+
+
+def test_a_computer_is_called_by_its_everyday_name():
+    for reported, spoken in {'wsl-desktop-2obsqmc': 'SQMC', 'wsl-desktop-2obsqmc-express': 'SQMC', 'bati-machine': 'BATI',
+                             'wsl-rosemary46': "Mom's computer", 'wsl-dadscomputer-machine': "Dad's computer"}.items():
+        assert f'host {spoken}.' in _failed(machine=reported)
+        silent = {'alert_id': 'al_1', 'kind': 'worker_silent', 'details': {'worker': f"Worker '{reported}'"}}
+        assert GatewayAlertSource._card(silent)['speech'] == f'Bridge, the worker on {spoken} stopped checking in.'
+    assert 'host sqmcx.' in _failed(machine='sqmcx')
+
+
+def test_two_common_failures_are_said_plainly():
+    assert 'Reason ran out of turns before finishing.' in _failed(error='claude stopped with error_max_turns: no answer')
+    assert 'Reason the sender is not approved.' in _failed(error='refused by the worker: gateway sender is not approved')
