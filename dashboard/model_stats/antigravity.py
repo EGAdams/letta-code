@@ -95,10 +95,12 @@ def antigravity_windows(usage):
         if label not in tightest:
             continue
         left, resets_at = tightest[label]
-        rows.append(UsageWindow(
+        row = UsageWindow(
             label=label,
             used_percent=round(100.0 * (1.0 - left), 1),
             resets_at=resets_at,
             resets_in=_human_reset(resets_at),
-        ).to_payload())
+        ).to_payload()
+        row['show_left'] = True   # the bar fills with what remains, not what's used
+        rows.append(row)
     return rows

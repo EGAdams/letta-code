@@ -249,7 +249,7 @@ def _model_stats_uncached(source_key, src):
         if d.get('error') or not windows:
             return _fill_extractor_failure(out, src, d, login_hint='run `agy` there and sign in')
         out['windows'] = windows
-        out['detail'] = 'each bar: the tighter of the 5-hour and weekly caps'
+        out['detail'] = 'bars show what is left, under the tighter of the 5-hour and weekly caps'
         worst = max(w['used_percent'] for w in windows)
         if worst >= 100:
             out['status'] = 'down'

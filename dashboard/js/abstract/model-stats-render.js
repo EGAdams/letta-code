@@ -104,8 +104,11 @@ export function renderModelStats(d) {
     const pct = Math.max(0, Math.min(100, w.used_percent || 0));
     const bar = pct >= 100 ? "#e53935" : pct >= 80 ? "#f9a825" : "#43a047";
     const resets = w.resets_in ? ` · resets ${esc(w.resets_in)}` : "";
-    h += `<div class="ms-window"><div class="ms-window-head"><span>${esc(w.label)}</span><span>${pct}%${resets}</span></div>`;
-    h += `<div class="ms-bar"><div class="ms-bar-fill" style="width:${pct}%;background:${bar}"></div></div></div>`;
+    // A "show_left" row fills with what remains; its colour still warns by use.
+    const shown = w.show_left ? Math.round((100 - pct) * 10) / 10 : pct;
+    const amount = w.show_left ? `${shown}% left` : `${shown}%`;
+    h += `<div class="ms-window"><div class="ms-window-head"><span>${esc(w.label)}</span><span>${amount}${resets}</span></div>`;
+    h += `<div class="ms-bar"><div class="ms-bar-fill" style="width:${shown}%;background:${bar}"></div></div></div>`;
   }
   /* Rate of Change — server-computed burn rate of the primary quota window
      (%-points/hour vs the window's replenish pace; see server.py's

@@ -18,6 +18,7 @@ def test_each_pool_shows_its_most_used_model():
     assert {r['label']: r['used_percent'] for r in rows} == {
         'Claude / GPT': 50.0, 'Gemini Pro': 75.0,
         'Gemini Flash': 10.0, 'Gemini 4': 0.0}
+    assert all(r['show_left'] for r in rows)
 
 
 def test_a_bucket_with_only_a_reset_time_is_used_up():
