@@ -112,6 +112,7 @@ class Inputs:
     machines: dict = field(default_factory=dict)
     availability: dict = field(default_factory=dict)   # name -> agent_availability.Availability
     supervisors: list[dict] = field(default_factory=list)  # published supervisor observations
+    successes: dict = field(default_factory=dict)    # each agent's newest finished job, from the gateway
 
 
 def machine_of(name: str, machines: dict, otherwise: str = 'sqmc') -> str:
@@ -212,8 +213,14 @@ def failed_at(failure: dict) -> float | None:
     return epoch(failure.get('failed_at')) or epoch(failure.get('created_at'))
 
 
-def _history(name: str, rows: list, failures: list, live: set, private: bool) -> list[dict]:
+def _history(name: str, rows: list, failures: list, live: set, private: bool, successes: list = ()) -> list[dict]:
     history: dict[str, dict] = {}
+    # A job another computer ran is in no ledger here. Without this its success is missing and an older failure
+    # stands as the agent's last job.
+    for done in successes:
+        if done.get('agent') == name and done.get('task_id') not in live:
+            history[done['task_id']] = {'task_id': done['task_id'], 'state': 'succeeded',
+                                        'at': epoch(done.get('completed_at')), 'error': '', 'adw_ids': []}
     for row in rows:
         task_id, status = row.get('id'), row.get('status')
         if task_id in live or is_open(row):
@@ -337,7 +344,7 @@ def build_board(inputs: Inputs, now: float) -> dict:
                                      inputs.availability.get(name))
         blockers = [_request_brief(r) for r in requests if r.get('phase') == 'blocked'
                     and name in (r.get('blocked_owner'), r.get('responsible'))]
-        history = _history(name, rows, failures, live_ids, private)
+        history = _history(name, rows, failures, live_ids, private, inputs.successes.get('value') or [])
         cards.append({
             **agent, 'role': redact(agent['role'], 260), 'machine': machine,
             'machine_label': MACHINES.get(machine, (machine,))[0], 'private': private, 'listed': name in listed,

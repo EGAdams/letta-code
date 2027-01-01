@@ -72,6 +72,11 @@ def _failures(reader: IGatewayReader) -> list:
     return [request_privacy.shield_failure(f) for f in reader.get('/monitor/failures', 'monitor_token')['failures']]
 
 
+def _successes(reader: IGatewayReader) -> list:
+    """Each agent's newest finished job: agent, id and time. A Bridge that does not say yet gives none."""
+    return list(reader.get('/monitor/failures?limit=1', 'monitor_token').get('latest_success') or [])
+
+
 def _requests(reader: IGatewayReader) -> dict:
     rows: list = []
     cursor = ''
@@ -94,6 +99,7 @@ GATEWAY_SOURCES: dict[str, tuple[float, Callable]] = {
     'alerts': (30, _alerts),
     'requests': (30, _requests),
     'failures': (60, _failures),
+    'successes': (60, _successes),
 }
 
 

@@ -308,6 +308,21 @@ def test_failures_are_dated_when_they_failed():
     assert ap.console([], [failure], 'codex', 400.0, listed=LISTED)['lines'][0]['at'] == 500
 
 
+def test_a_later_success_on_another_computer_replaces_an_older_failure():
+    failure = {'agent': 'codex', 'task_id': 't_f', 'failed_at': 500, 'error': 'boom'}
+    done = [{'agent': 'codex', 'task_id': 't_ok', 'completed_at': 900},
+            {'agent': 'notes', 'task_id': 't_other', 'completed_at': 950}]
+    history = cards(ap.build_board(inputs(failures=src([failure]), successes=src(done)), NOW))['codex']['history']
+    assert [(row['task_id'], row['state']) for row in history] == [('t_ok', 'succeeded'), ('t_f', 'failed')]
+
+
+def test_an_older_success_does_not_hide_a_newer_failure():
+    failure = {'agent': 'codex', 'task_id': 't_f', 'failed_at': 500, 'error': 'boom'}
+    done = [{'agent': 'codex', 'task_id': 't_ok', 'completed_at': 100}]
+    history = cards(ap.build_board(inputs(failures=src([failure]), successes=src(done)), NOW))['codex']['history']
+    assert history[0]['state'] == 'failed'
+
+
 def test_a_failed_read_keeps_the_last_good_value_marked_stale():
     clock = [0.0]
     answers = [['a'], OSError('down')]
