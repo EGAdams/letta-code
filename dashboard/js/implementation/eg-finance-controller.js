@@ -304,22 +304,18 @@ export class EgFinanceController {
     this._view.appendChild(folded);
   }
 
-  /** ROL Reports' document-tab level, retained for EG's four bank views. */
+  /**
+   * ROL Reports' document-tab level: EG's four banks, always, in report order.
+   * A bank with no rows keeps its tab and says so; Unassigned shows only when needed.
+   */
   _renderBankTabs(data, transactions) {
     this._clearTabs(".tab.eg-bank-tab");
-    const knownBanks = this._banks.filter((bank) =>
-      transactions.some((t) => (t.bank || t.bank_name) === bank),
-    );
-    const hasUnassigned = transactions.some((t) => {
-      const bank = t.bank || t.bank_name;
-      return !bank || !this._banks.includes(bank);
-    });
-    const tabs = [...knownBanks, ...(hasUnassigned ? ["Unassigned"] : [])];
+    const hasUnassigned = this._bankRows(transactions, "Unassigned").length > 0;
+    const tabs = [...this._banks, ...(hasUnassigned ? ["Unassigned"] : [])];
     this._bank =
       tabs.find((bank) => this._bank === bank) ||
       tabs.find((bank) => this._bankRows(transactions, bank).length) ||
-      tabs[0] ||
-      "Unassigned";
+      tabs[0];
     for (const bank of tabs) {
       const tab = this._tab(bank, "tab eg-bank-tab", () => {
         this._bank = bank;
@@ -357,6 +353,7 @@ export class EgFinanceController {
           "muted",
         ),
       );
+      return card;
     }
     const uncategorized = transactions.filter(
       (t) => (t.category || "Uncategorized") === "Uncategorized",

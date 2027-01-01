@@ -293,7 +293,7 @@ describe("EgFinanceController", () => {
     for (const failure of [new Error("offline"), { error: "Access denied" }]) {
       answer = JANUARY;
       await controller.openMonth("2025-01");
-      expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(1);
+      expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(5);
       answer = failure;
       await controller.openMonth("2025-01");
       expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(0);
@@ -309,7 +309,7 @@ describe("EgFinanceController", () => {
       index = MONTHS;
       await controller.open();
       await controller.openMonth("2025-01");
-      expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(1);
+      expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(5);
       index = next;
       await controller.open();
       expect(nav.querySelectorAll(".tab.eg-bank-tab").length).toBe(0);
@@ -343,7 +343,7 @@ describe("EgFinanceController", () => {
     );
   });
 
-  test("renders only attributed bank tabs and puts unknown banks in Unassigned", async () => {
+  test("puts a bank it does not know, or none, in Unassigned", async () => {
     const mixed = {
       ...JANUARY,
       transactions: [
@@ -371,12 +371,54 @@ describe("EgFinanceController", () => {
     await controller.openMonth("2025-01");
 
     expect(texts(nav.querySelectorAll(".tab.eg-bank-tab"))).toEqual([
+      "Bank of America",
+      "Wells Fargo",
       "Chase",
+      "American Momentum",
       "Unassigned",
     ]);
     expect(view.querySelectorAll("tr[data-transaction-id]").length).toBe(2);
-    nav.querySelectorAll(".tab.eg-bank-tab")[0].click();
+    nav.querySelectorAll(".tab.eg-bank-tab")[2].click();
     expect(view.querySelectorAll("tr[data-transaction-id]").length).toBe(1);
+  });
+
+  test("all four banks keep a tab when only one has rows, and an empty one says so", async () => {
+    const oneBank = {
+      ...JANUARY,
+      transactions: [
+        bankRow(1, "Chase", "-1.00"),
+        bankRow(2, "Chase", "-2.00"),
+      ],
+    };
+    const { controller, nav, view } = setup((url) =>
+      url.includes("month?") ? oneBank : MONTHS,
+    );
+    await controller.open();
+    await controller.openMonth("2025-01");
+
+    const tabs = nav.querySelectorAll(".tab.eg-bank-tab");
+    expect(texts(tabs)).toEqual([
+      "Bank of America",
+      "Wells Fargo",
+      "Chase",
+      "American Momentum",
+    ]);
+    expect(tabs[2].classList.contains("active")).toBe(true);
+    expect(view.querySelectorAll("tr[data-transaction-id]").length).toBe(2);
+
+    for (const [i, bank] of [
+      [0, "Bank of America"],
+      [1, "Wells Fargo"],
+      [3, "American Momentum"],
+    ]) {
+      tabs[i].click();
+      expect(view.querySelectorAll("tr[data-transaction-id]").length).toBe(0);
+      expect(texts(view.querySelectorAll("p"))).toContain(
+        `No EG transactions are recorded for ${bank} in January 2025.`,
+      );
+    }
+    tabs[2].click();
+    expect(view.querySelectorAll("tr[data-transaction-id]").length).toBe(2);
   });
 
   test("a server error is shown, not swallowed", async () => {
