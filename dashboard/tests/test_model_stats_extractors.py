@@ -25,13 +25,14 @@ import pytest
 from zoneinfo import ZoneInfo
 
 import server
-from model_stats import extractors
+from model_stats import antigravity, extractors
 
 
 SCRIPTS = {
     'codex': extractors._CODEX_EXTRACT_PY,
     'claude': extractors._CLAUDE_EXTRACT_PY,
     'gemini': extractors._GEMINI_FLASH_FILL_EXTRACT_PY,
+    'antigravity': antigravity._ANTIGRAVITY_EXTRACT_PY,
 }
 
 
@@ -359,7 +360,7 @@ class TestServerReExport:
         assert extractors._run_extractor.__module__ == 'model_stats.extractors'
         assert server._run_extractor is extractors._run_extractor
 
-    @pytest.mark.parametrize('name', sorted(SCRIPTS))
+    @pytest.mark.parametrize('name', ['claude', 'codex', 'gemini'])
     def test_each_script_is_reachable_under_its_historical_name(self, name):
         attr = {'codex': '_CODEX_EXTRACT_PY', 'claude': '_CLAUDE_EXTRACT_PY',
                 'gemini': '_GEMINI_FLASH_FILL_EXTRACT_PY'}[name]
@@ -368,4 +369,4 @@ class TestServerReExport:
     def test_every_configured_source_has_a_kind_the_dashboard_handles(self):
         from model_stats.sources import MODEL_STAT_SOURCES
         assert {s.kind for s in MODEL_STAT_SOURCES.values()} == {
-            'codex', 'claude', 'gemini'}
+            'codex', 'claude', 'gemini', 'antigravity'}

@@ -39,7 +39,7 @@ class ModelStatSource(BaseModel):
     #: Selects the extractor program. Adding a kind here without teaching
     #: `_model_stats_uncached` about it yields a card with no windows, so the
     #: literal is the enforcement point.
-    kind: Literal['codex', 'claude', 'gemini']
+    kind: Literal['codex', 'claude', 'gemini', 'antigravity']
     #: None means "this box"; anything else is an ssh destination.
     host: Optional[str] = None
     #: Codex only: the directory under $HOME holding that account's auth.json.
@@ -56,6 +56,7 @@ MODEL_STAT_SOURCES: dict[str, ModelStatSource] = {
                        'codex_dir': '.codex-bridge'},
         'w11-claude': {'label': 'eg1972 claude',    'kind': 'claude', 'host': None},
         'r46-claude': {'label': 'rbarnesrol claude','kind': 'claude', 'host': R46_SSH_HOST},
+        'r46-gemini': {'label': 'rbarnesrol gemini','kind': 'antigravity', 'host': R46_SSH_HOST},
         # 2026-08-16: replaced Antigravity CLI monitoring with the Gemini API key
         # ("Gemini Flash Fill" button's engine) -- different Google products, see
         # _GEMINI_FLASH_FILL_EXTRACT_PY's docstring for why they were conflated.

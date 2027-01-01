@@ -41,7 +41,7 @@ class TestTheSourceRegistry:
     def test_every_source_parses(self):
         assert set(sources.MODEL_STAT_SOURCES) == {
             'w11-codex', 'r46-codex', 'dad-codex',
-            'w11-claude', 'r46-claude', 'gemini'}
+            'w11-claude', 'r46-claude', 'r46-gemini', 'gemini'}
 
     def test_a_kind_the_reader_cannot_handle_is_rejected_at_import(self):
         """The reason the Literal is there.
@@ -52,9 +52,9 @@ class TestTheSourceRegistry:
         typo used to be enough to produce one.
         """
         with pytest.raises(ValidationError):
-            ModelStatSource(label='x', kind='antigravity')
+            ModelStatSource(label='x', kind='nonsense')
 
-    @pytest.mark.parametrize('kind', ['codex', 'claude', 'gemini'])
+    @pytest.mark.parametrize('kind', ['codex', 'claude', 'gemini', 'antigravity'])
     def test_each_accepted_kind_has_a_branch_in_the_reader(self, kind):
         import inspect
         body = inspect.getsource(reader._model_stats_uncached)

@@ -19,6 +19,10 @@ from __future__ import annotations
 
 import time
 
+from model_stats.antigravity import (
+    _ANTIGRAVITY_EXTRACT_PY,
+    antigravity_windows,
+)
 from model_stats.extractors import (
     _CLAUDE_EXTRACT_PY,
     _GEMINI_FLASH_FILL_EXTRACT_PY,
@@ -231,6 +235,22 @@ def _model_stats_uncached(source_key, src):
             out['detail'] = f'extra usage {round(eu.get("utilization", 0))}% of ${eu.get("monthly_limit")}'
         else:
             out['detail'] = 'subscription (5h + weekly)'
+        if worst >= 100:
+            out['status'] = 'down'
+        elif worst >= 80:
+            out['status'] = 'concern'
+        return out
+
+    if src.kind == 'antigravity':
+        d = _run_extractor(_ANTIGRAVITY_EXTRACT_PY, src.host, timeout=60)
+        out['as_of'] = d.get('as_of')
+        out['model'] = 'Antigravity (agy)'
+        windows = antigravity_windows(d.get('usage') or {})
+        if d.get('error') or not windows:
+            return _fill_extractor_failure(out, src, d, login_hint='run `agy` there and sign in')
+        out['windows'] = windows
+        out['detail'] = 'each bar: the tighter of the 5-hour and weekly caps'
+        worst = max(w['used_percent'] for w in windows)
         if worst >= 100:
             out['status'] = 'down'
         elif worst >= 80:
