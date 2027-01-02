@@ -387,6 +387,19 @@ def test_added_categories_are_offered_just_before_personal_and_a_second_run_adds
     assert len({c.bg for c in choices}) == len(choices), "every square has its own color"
 
 
+def test_income_is_split_by_payer_and_what_was_filed_under_it_stays_with_awm(seeded):
+    from pathlib import Path
+    path = Path(eg_categorize.__file__).parents[1] / "migrations" / "20270102_eg_awm_and_scorepro_income.sql"
+    was = seeded.db.execute("SELECT id FROM categories WHERE org_id = 3 AND name = 'Income'").fetchone()["id"]
+    for _ in range(2):
+        for statement in path.read_text(encoding="utf-8").split(";\n\n"):
+            seeded.db.execute(statement)
+    choices = eg_categorize.palette(seeded.taxonomy)
+    assert [c.name for c in choices] == [*SEEDED[:-1], "AWM Income", "ScorePro Income", "Uncategorized"]
+    assert eg_categorize.style_of(seeded.taxonomy, was).name == "AWM Income"
+    assert len({c.bg for c in choices}) == len(choices), "every square has its own color"
+
+
 def test_a_pick_is_always_written_as_egs_own_and_an_old_category_is_refused(seeded):
     own = seeded.db.execute("SELECT id FROM categories WHERE org_id = 3 AND name = 'Personal'").fetchone()["id"]
     conn = FakeConnection([[TXN], []])
