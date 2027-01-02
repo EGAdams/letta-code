@@ -376,14 +376,15 @@ def test_the_dialog_offers_the_twelve_seeded_categories_and_a_second_run_adds_no
 def test_added_categories_are_offered_just_before_personal_and_a_second_run_adds_none(seeded):
     from pathlib import Path
     folder = Path(eg_categorize.__file__).parents[1] / "migrations"
-    for name in ("20270102_eg_gym_membership_category.sql", "20270102_eg_tithes_and_offering_category.sql"):
+    for name in ("20270102_eg_gym_membership_category.sql", "20270102_eg_tithes_and_offering_category.sql",
+                 "20270102_eg_liquid_cash_category.sql"):
         insert = (folder / name).read_text(encoding="utf-8")
         seeded.db.execute(insert)
         seeded.db.execute(insert)
     at = SEEDED.index("Personal")
     choices = eg_categorize.palette(seeded.taxonomy)
     assert [c.name for c in choices] == [
-        *SEEDED[:at], "Gym Membership", "Tithes and Offering", *SEEDED[at:], "Uncategorized"]
+        *SEEDED[:at], "Gym Membership", "Tithes and Offering", "Liquid Cash", *SEEDED[at:], "Uncategorized"]
     assert len({c.bg for c in choices}) == len(choices), "every square has its own color"
 
 
