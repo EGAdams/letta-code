@@ -297,6 +297,17 @@ def test_a_withheld_error_is_classed_by_what_it_said():
     assert item['error'] == ap.WITHHELD and item['error_class'] == 'Machine unavailable'
 
 
+@pytest.mark.parametrize('error, label', [
+    ('COMPLETED WITHOUT CHANGES: the login check is right as it is', 'Finished, changed nothing'),
+    ('BLOCKED: the release was not reachable, please authorize it', 'Agent stopped, needs something'),
+    ('the worker lost its lease after BLOCKED: was written', 'Expired lease / worker lost'),
+    ('boom', 'Execution failure')])
+def test_an_agents_own_verdict_names_the_failure(error, label):
+    failure = {'agent': 'codex', 'task_id': 't_f', 'failed_at': 5, 'error': error}
+    item = cards(ap.build_board(inputs(failures=src([failure])), NOW))['codex']['history'][0]
+    assert (item['error_class'], item['state']) == (label, 'failed')
+
+
 def test_unread_requests_leave_the_waiting_list_unknown():
     assert ap.build_board(inputs(requests=src(None, True, 'x')), NOW)['other_blocked'] is None
 

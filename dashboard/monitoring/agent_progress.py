@@ -64,6 +64,9 @@ MASKS = [
 ]
 
 ERROR_CLASSES = [
+    # An agent's own verdict opens its answer, and wins over any word further in.
+    ('Finished, changed nothing', r'\A\s*completed[ _]without[ _]changes'),
+    ('Agent stopped, needs something', r'\A\s*blocked:'),
     ('Authentication', r'auth|401|403|login|credential|oauth|token expired'),
     ('Expired lease / worker lost', r'lease|worker lost|abandon'),
     ('Machine unavailable', r'unreachable|timed? ?out|connection (refused|reset)|offline|no route|404'),
