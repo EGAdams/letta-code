@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from monitoring import agent_bridge_poll, model_registry, request_privacy, worker_lanes, worker_supervisor
+from monitoring.bridge_alerts_reply import SharedReply
 from monitoring.supervisor_contracts import ITaskLedgerReader
 from monitoring.supervisor_sources import (AdwRunLedgerReader, FileLedgerReader, GatewayAwareLedgerReader,
                                            PostOfficeLedgerReader)
@@ -89,7 +90,8 @@ def gateway_json(url: str, path: str, token_file: Path, timeout: float = 10) -> 
             "Accept": "application/json", "User-Agent": "adw-supervisor/1"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
-    return read
+    reply = SharedReply(keep=0)   # every pass reads afresh, except that a struggling gateway is asked less often
+    return lambda: reply.get(read)
 
 
 def _gateway_watch(read: Callable[[], dict] | None) -> dict | None:

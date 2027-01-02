@@ -20,10 +20,10 @@ import re
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from alert_text import alert_text, where_to_read
-from monitoring import request_privacy
+from monitoring import bridge_alerts_reply, request_privacy
 
 DEFAULT_URL = 'https://bridge.americansjewelry.com/api/agent-bridge/v1'
 CONFIG_DIR = Path('~/.config/agent_bridge').expanduser()
@@ -166,7 +166,10 @@ class GatewayAlertSource:
 
     name = 'Star Trek Bridge'
 
-    def __init__(self, base_url: str, read_token_file: Path, ack_token_file: Path) -> None:
+    def __init__(self, base_url: str, read_token_file: Path, ack_token_file: Path,
+                 reply: bridge_alerts_reply.SharedReply | None = None) -> None:
+        # Without a shared reply every call asks the gateway.
+        self._reply = reply
         self.base_url = base_url.rstrip('/')
         self._read_token_file = read_token_file
         self._ack_token_file = ack_token_file
@@ -181,12 +184,17 @@ class GatewayAlertSource:
         return urllib.request.Request(self.base_url + path, data=data, headers=headers,
                                       method='POST' if body is not None else 'GET')
 
+    def _payload(self, timeout: float, opener: Callable) -> Any:
+        def fetch() -> Any:
+            with opener(self._request('/alerts', self._read_token_file), timeout=timeout) as response:
+                return json.loads(response.read().decode('utf-8'))
+        return self._reply.get(fetch) if self._reply is not None else fetch()
+
     def alerts(self, timeout: float = 8, opener=urllib.request.urlopen) -> dict[str, Any]:
         """Unacknowledged gateway alerts as failure cards. An acknowledged one is gone from here
         even while its condition lasts; the gateway keeps it until it clears."""
         try:
-            with opener(self._request('/alerts', self._read_token_file), timeout=timeout) as response:
-                payload = json.loads(response.read().decode('utf-8'))
+            payload = self._payload(timeout, opener)
         except FileNotFoundError:
             return {'ok': False, 'reachable': False, 'alerts': [], 'error': 'no worker token on this machine'}
         except urllib.error.URLError as exc:
@@ -206,8 +214,7 @@ class GatewayAlertSource:
         All Monitors. Read-only, with the worker token. Never raises; unavailable is said, never
         shown as "no requests"."""
         try:
-            with opener(self._request('/alerts', self._read_token_file), timeout=timeout) as response:
-                payload = json.loads(response.read().decode('utf-8'))
+            payload = self._payload(timeout, opener)
         except FileNotFoundError:
             return {'available': False, 'reason': 'no worker token on this machine'}
         except urllib.error.URLError as exc:
@@ -296,6 +303,8 @@ class GatewayAlertSource:
                 return {'ok': False, 'acknowledged': done, 'error': 'no client credential to acknowledge with'}
             except Exception as exc:  # noqa: BLE001
                 errors.append(f'{alert_id}: {getattr(exc, "code", type(exc).__name__)}')
+        if done and self._reply is not None:
+            self._reply.forget()
         return {'ok': not errors, 'acknowledged': done, **({'error': '; '.join(errors)} if errors else {})}
 
 
@@ -304,4 +313,5 @@ def from_environment() -> GatewayAlertSource:
     return GatewayAlertSource(
         os.environ.get('BRIDGE_GATEWAY_URL', DEFAULT_URL),
         Path(os.environ.get('BRIDGE_WORKER_TOKEN_FILE', str(CONFIG_DIR / 'worker_token'))).expanduser(),
-        Path(os.environ.get('BRIDGE_ALERT_ACK_TOKEN_FILE', str(CONFIG_DIR / 'toyota_client_token'))).expanduser())
+        Path(os.environ.get('BRIDGE_ALERT_ACK_TOKEN_FILE', str(CONFIG_DIR / 'toyota_client_token'))).expanduser(),
+        bridge_alerts_reply.shared())

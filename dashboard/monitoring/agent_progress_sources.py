@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from monitoring import request_privacy
+from monitoring import bridge_alerts_reply, request_privacy
 
 BASE_URL = 'https://bridge.americansjewelry.com/api/agent-bridge/v1'
 CONFIG_DIR = Path('~/.config/agent_bridge').expanduser()
@@ -37,12 +37,19 @@ class IGatewayReader(Protocol):
 
 class GatewayReader:
     def __init__(self, base_url: str = BASE_URL, config_dir: Path = CONFIG_DIR,
-                 opener: Callable = urllib.request.urlopen):
+                 opener: Callable = urllib.request.urlopen,
+                 alerts_reply: bridge_alerts_reply.SharedReply | None = None):
         self.base_url = base_url
         self.config_dir = config_dir
         self._opener = opener
+        self._alerts_reply = alerts_reply
 
     def get(self, path: str, token_name: str) -> Any:
+        if path == '/alerts' and self._alerts_reply is not None:
+            return self._alerts_reply.get(lambda: self._read(path, token_name))
+        return self._read(path, token_name)
+
+    def _read(self, path: str, token_name: str) -> Any:
         token = (self.config_dir / token_name).read_text(encoding='utf-8').strip()
         request = urllib.request.Request(self.base_url + path, headers={
             'Authorization': 'Bearer ' + token, 'User-Agent': USER_AGENT, 'Accept': 'application/json'})
@@ -152,7 +159,7 @@ class CachedGatewaySources:
 @functools.cache
 def shared() -> CachedGatewaySources:
     """One cache for this process, so Worker Activity and Agent Progress judge by the same read."""
-    return CachedGatewaySources(GatewayReader())
+    return CachedGatewaySources(GatewayReader(alerts_reply=bridge_alerts_reply.shared()))
 
 
 AGENT_BLOCKS = Path(os.environ.get('AGENT_BLOCKS_DIR') or '~/agent_blocks').expanduser()
