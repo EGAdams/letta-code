@@ -9,6 +9,10 @@ DASHBOARD_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if DASHBOARD_DIR not in sys.path:
     sys.path.insert(0, DASHBOARD_DIR)
 
+# Claim the name `tests` now. Some tests put another project's folder on the path, and its own `tests`
+# package would then be found first, so `from tests.http_app_harness import ...` failed in a full run.
+import tests  # noqa: E402,F401
+
 
 @pytest.fixture(autouse=True)
 def _no_live_notes_activity(tmp_path, monkeypatch):
