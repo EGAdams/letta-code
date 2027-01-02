@@ -400,6 +400,25 @@ def test_income_is_split_by_payer_and_what_was_filed_under_it_stays_with_awm(see
     assert len({c.bg for c in choices}) == len(choices), "every square has its own color"
 
 
+def test_three_bills_replace_housing_utilities_and_money_transfer_comes_last(seeded):
+    from pathlib import Path
+    path = Path(eg_categorize.__file__).parents[1] / "migrations" / "20270102_eg_bills_and_money_transfer.sql"
+    if "excluded_from_nonprofit_totals" not in [r["name"] for r in seeded.db.execute("PRAGMA table_info(categories)")]:
+        seeded.db.execute("ALTER TABLE categories ADD COLUMN excluded_from_nonprofit_totals INTEGER DEFAULT 0")
+    for _ in range(2):
+        for statement in path.read_text(encoding="utf-8").split(";\n\n"):
+            seeded.db.execute(statement)
+    at = SEEDED.index("Housing/Utilities")
+    choices = eg_categorize.palette(seeded.taxonomy)
+    assert [c.name for c in choices] == [
+        *SEEDED[:at], "Gas Bill", "Electric Bill", "Water - Sewer Bill", *SEEDED[at + 1:],
+        "Money Transfer", "Uncategorized"]
+    assert len({c.bg for c in choices}) == len(choices), "every square has its own color"
+    left_out = seeded.db.execute(
+        "SELECT name FROM categories WHERE org_id = 3 AND excluded_from_nonprofit_totals = 1").fetchall()
+    assert [r["name"] for r in left_out] == ["Money Transfer"]
+
+
 def test_a_pick_is_always_written_as_egs_own_and_an_old_category_is_refused(seeded):
     own = seeded.db.execute("SELECT id FROM categories WHERE org_id = 3 AND name = 'Personal'").fetchone()["id"]
     conn = FakeConnection([[TXN], []])
