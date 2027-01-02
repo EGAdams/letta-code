@@ -62,6 +62,7 @@ from intake.statuses import ScannerIntakeStatusResponse
 from . import nav_status
 from . import services as srv
 from . import voice_admission
+from .models import safe_error
 from .registry import current_ports
 from .static_files import resolve_static_asset
 
@@ -715,7 +716,7 @@ class GetRoutesMixin:
             except Exception as e:
                 from html import escape as _esc
                 body = ('<!doctype html><meta charset="utf-8"><body>'
-                        '<pre>Recently Stored build error: %s</pre>' % _esc(str(e)))
+                        '<pre>Recently Stored build error: %s</pre>' % _esc(safe_error(e)))
             data = body.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -731,7 +732,7 @@ class GetRoutesMixin:
             except Exception as e:
                 from html import escape as _esc
                 body = ('<!doctype html><meta charset="utf-8"><body>'
-                        '<pre>Recent Report build error: %s</pre>' % _esc(str(e)))
+                        '<pre>Recent Report build error: %s</pre>' % _esc(safe_error(e)))
             data = body.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -748,7 +749,7 @@ class GetRoutesMixin:
             except Exception as e:
                 from html import escape as _esc
                 body = ('<!doctype html><meta charset="utf-8"><body>'
-                        '<pre>Add Expense build error: %s</pre>' % _esc(str(e)))
+                        '<pre>Add Expense build error: %s</pre>' % _esc(safe_error(e)))
             data = body.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -764,7 +765,7 @@ class GetRoutesMixin:
             except Exception as e:
                 from html import escape as _esc
                 body = ('<!doctype html><meta charset="utf-8"><body>'
-                        '<pre>Scanner Report build error: %s</pre>' % _esc(str(e)))
+                        '<pre>Scanner Report build error: %s</pre>' % _esc(safe_error(e)))
             data = body.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')

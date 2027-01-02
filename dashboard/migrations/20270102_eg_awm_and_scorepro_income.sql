@@ -3,8 +3,8 @@
 --                    so its id, and everything filed under it, stays put.
 --   ScorePro Income  a new row just after it.
 --
--- Needs 20261228_eg_org_categories.sql first; don't run that file again after
--- this one, or it adds a new "Income".  Run against eg_adams_finance only.
+-- Needs 20261228_eg_org_categories.sql first; running that file again later is
+-- safe, it does not bring "Income" back.  Run against eg_adams_finance only.
 -- A second run changes nothing.
 --
 -- UNDO: refile every transaction and expense under ScorePro Income, take its id

@@ -253,6 +253,11 @@ class TestErrorResponse:
         with pytest.raises(ValidationError):
             ErrorResponse()
 
+    def test_a_credential_quoted_by_an_exception_never_reaches_the_browser(self):
+        for value in ('GET https://u:hunter2@gw.example/x failed: Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz012345', RuntimeError('GET https://u:hunter2@gw.example/x failed: Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz012345')):
+            text = ErrorResponse(error=value).model_dump_json()
+            assert 'hunter2' not in text and 'sk-abc' not in text
+
     def test_non_ascii_survives_a_round_trip(self):
         payload = ErrorResponse(error='scan ≥ 2 pages — ⚠ failed').model_dump_json()
         import json

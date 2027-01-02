@@ -58,6 +58,7 @@ from voice import (config, latency_log, note_factory, note_repository,
 from voice.note_models import NoteEditRequest, PartialVoiceCommand
 
 from . import services as srv
+from .models import safe_error
 import notes_attachments
 import notes_bridge
 from . import voice_admission
@@ -851,8 +852,8 @@ class PostRoutesMixin:
                         return self.json_response({'replies': replies or [{'type': 'assistant_message', 'text': '(no reply)'}]})
                     except Exception as e:
                         err_text = str(e)
-                        srv.record_agent_send_error(lid, err_text)
-                        return self.json_response({'replies': [{'type': 'error', 'text': err_text}]})
+                        srv.record_agent_send_error(lid, safe_error(err_text))
+                        return self.json_response({'replies': [{'type': 'error', 'text': safe_error(err_text)}]})
                 return self.json_response({'replies': [{'type': 'assistant_message', 'text': f'[stub] {agent_id} got: {text}'}]})
             except json.JSONDecodeError:
                 return self.error_response('Invalid JSON', 400)

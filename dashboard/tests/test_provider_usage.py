@@ -261,6 +261,14 @@ def test_a_dead_network_is_a_failure_with_the_reason_in_the_text(monkeypatch):
     assert r == {'ok': False, 'text': 'connection refused'}
 
 
+def test_a_credential_in_the_reason_is_not_shown(monkeypatch):
+    def boom(*a, **k):
+        raise OSError('GET https://u:hunter2@gw.example/x failed: Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz012345')
+    monkeypatch.setattr(pu.urllib.request, 'urlopen', boom)
+    r = pu.probe_usage_endpoint('http://x', {}, pu.classify_codex_usage)
+    assert r['ok'] is False and 'hunter2' not in r['text'] and 'sk-abc' not in r['text']
+
+
 def test_a_good_payload_still_round_trips_through_the_real_fetch(monkeypatch):
     monkeypatch.setattr(pu.urllib.request, 'urlopen', lambda *a, **k: _FakeResponse(
         {'rate_limit': {'primary_window': {'used_percent': 37, 'reset_at': 4102444800},

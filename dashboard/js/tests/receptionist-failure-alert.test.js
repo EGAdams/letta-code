@@ -4,6 +4,7 @@ import {
   ReceptionistFailureAlert,
 } from "../implementation/receptionist-failure-alert.js";
 import { FakeDocument } from "./_fake-dom.js";
+import gatewayFailure from "./fixtures/gateway-failure-alert.json";
 
 const PLAN = {
   id: "20bf19be",
@@ -54,6 +55,19 @@ function setup(state, opts = {}) {
 }
 
 describe("ReceptionistFailureAlert", () => {
+  // tests/test_gateway_alerts.py checks that this file is exactly what the server sends.
+  test("a Bridge failure served by the gateway reader is spoken once, as written", async () => {
+    const t = setup(gatewayFailure);
+    await t.alert.poll();
+    await t.alert.poll();
+    expect(t.spoken).toEqual([
+      [
+        "Bridge, inspect failed. Agent codex, host lab. Reason lease expired. Task ID ending abcdef.",
+        "bridge",
+      ],
+    ]);
+  });
+
   test("boot can construct the default real ADW run-sequence mount", () => {
     const t = setup({ ok: true, alerts: [], errors: [] });
     expect(t.alert._mountRunSequence).toBe(defaultMountRunSequence);

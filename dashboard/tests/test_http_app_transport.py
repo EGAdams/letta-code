@@ -114,6 +114,16 @@ class TestJsonResponse:
         assert t.header_map['Content-Type'] == 'application/json'
         assert t.json_body == {'ok': True, 'n': 3}
 
+    def test_an_error_in_a_plain_json_reply_is_cleaned_too_and_the_callers_dict_is_left_alone(self, t):
+        data = {'ok': False, 'error': 'GET https://u:hunter2@gw.example/x failed: Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz012345'}
+        t.json_response(data)
+        assert 'hunter2' not in t.body.decode() and 'sk-abc' not in t.body.decode()
+        assert t.json_body['ok'] is False and 'hunter2' in data['error']
+
+    def test_an_ordinary_error_is_still_readable(self, t):
+        t.json_response({'error': 'No such note: groceries'})
+        assert t.json_body == {'error': 'No such note: groceries'}
+
     def test_content_length_matches_the_body_exactly(self, t):
         t.json_response({'text': 'héllo ⚠'})
         assert int(t.header_map['Content-Length']) == len(t.body)

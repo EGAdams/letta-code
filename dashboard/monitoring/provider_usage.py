@@ -40,6 +40,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from hosts import LETTA_BASE_URL
 from model_stats.windows import _human_reset
+from monitoring.agent_progress import redact
 
 
 @dataclass(frozen=True)
@@ -299,13 +300,13 @@ def probe_usage_endpoint(url, headers, classify, timeout=20):
             return {'ok': False, 'text': 'llm_rate_limit: usage API returned HTTP 429'}
         return {'ok': False, 'text': f'HTTP {e.code}'}
     except Exception as e:
-        return {'ok': False, 'text': str(e)}
+        return {'ok': False, 'text': redact(e)}
     try:
         return classify(payload)
     except UsagePayloadError as e:
-        return {'ok': False, 'text': f'usage payload not understood: {e}'}
+        return {'ok': False, 'text': redact(f'usage payload not understood: {e}')}
     except Exception as e:
-        return {'ok': False, 'text': str(e)}
+        return {'ok': False, 'text': redact(e)}
 
 
 def probe_codex_usage(creds, timeout=20):

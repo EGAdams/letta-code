@@ -141,6 +141,38 @@ def test_failure_speech_uses_only_visible_metadata(tmp_path, monkeypatch):
     assert 'adw-123456789' not in str(private)
 
 
+def test_a_long_id_is_named_whole(tmp_path, monkeypatch):
+    monkeypatch.setenv('BRIDGE_OWN_OWNER_REFS', 'mine')
+    long_id = 'run-' + 'ab-' * 40 + 'end'
+    alert = dict(alert_id='a', kind='task_crashed', owner_ref='mine', task_id='t_1', problem='p',
+                 details=dict(adw_id=long_id))
+    card = _source(tmp_path).alerts(opener=lambda request, timeout=None: _Response(
+        json.dumps({'alerts': [alert]}).encode()))['alerts'][0]
+    assert f'adw_id={long_id}' in json.dumps(card)
+
+
+def test_what_the_page_is_given_is_what_the_browser_test_speaks(tmp_path, monkeypatch):
+    """js/tests/receptionist-failure-alert.test.js polls this same file, so the two halves cannot drift apart."""
+    import receptionist_alerts
+    from pathlib import Path
+    monkeypatch.setenv('BRIDGE_OWN_OWNER_REFS', 'mine')
+    alert = dict(alert_id='a', kind='task_crashed', owner_ref='mine', task_id='t_1234567890abcdef',
+                 problem='Full error', details=dict(operation='inspect', agent='codex', machine='lab',
+                 error='lease expired\ntrace', adw_id='adw-123456789', n8n_execution_id='987654321'))
+    source = _source(tmp_path)
+
+    class Bridge:
+        name = 'Star Trek Bridge'
+
+        def alerts(self):
+            return source.alerts(opener=lambda request, timeout=None: _Response(
+                json.dumps({'alerts': [alert]}).encode()))
+
+    served = receptionist_alerts.collect({'bridge': Bridge()})
+    fixture = Path(__file__).parents[1] / 'js' / 'tests' / 'fixtures' / 'gateway-failure-alert.json'
+    assert json.loads(json.dumps(served)) == json.loads(fixture.read_text(encoding='utf-8'))
+
+
 def test_missing_failure_fields_and_worker_silence():
     speech = GatewayAlertSource._card(dict(alert_id='a', kind='task_failed'))['speech']
     assert 'Reason unknown. Task ID ending unknown.' in speech

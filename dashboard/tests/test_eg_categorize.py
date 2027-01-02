@@ -401,6 +401,19 @@ def test_income_is_split_by_payer_and_what_was_filed_under_it_stays_with_awm(see
     assert len({c.bg for c in choices}) == len(choices), "every square has its own color"
 
 
+def test_running_the_first_file_again_after_the_split_does_not_bring_income_back(seeded):
+    from pathlib import Path
+    folder = Path(eg_categorize.__file__).parents[1] / "migrations"
+    for statement in (folder / "20270102_eg_awm_and_scorepro_income.sql").read_text(encoding="utf-8").split(";\n\n"):
+        seeded.db.execute(statement)
+    before = [c.name for c in eg_categorize.palette(seeded.taxonomy)]
+    code = "\n".join(line for line in (folder / MIGRATION).read_text(encoding="utf-8").splitlines()
+                     if not line.lstrip().startswith("--"))
+    seeded.db.execute(next(part for part in code.split(";") if part.lstrip().startswith("INSERT")))
+    assert [c.name for c in eg_categorize.palette(seeded.taxonomy)] == before
+    assert "Income" not in before
+
+
 def test_three_bills_replace_housing_utilities_and_money_transfer_comes_last(seeded):
     from pathlib import Path
     path = Path(eg_categorize.__file__).parents[1] / "migrations" / "20270102_eg_bills_and_money_transfer.sql"

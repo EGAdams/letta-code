@@ -6,7 +6,7 @@ route mixins own meaning; this mixin owns the wire.
 """
 import json
 
-from .models import NO_CACHE_HEADERS, ErrorResponse, StaticAsset
+from .models import NO_CACHE_HEADERS, ErrorResponse, StaticAsset, safe_error
 
 
 class HttpTransportMixin:
@@ -44,6 +44,8 @@ class HttpTransportMixin:
         self._write(content, asset.content_type)
 
     def json_response(self, data):
+        if isinstance(data, dict) and isinstance(data.get('error'), str):
+            data = {**data, 'error': safe_error(data['error'])}
         body = json.dumps(data, indent=2).encode('utf-8')
         self._write(body, 'application/json',
                     extra_headers=(('Access-Control-Allow-Origin', '*'),))

@@ -7,8 +7,9 @@
 -- nonprofit_finance (ROL) or use it as a cross-tenant categories migration.
 -- Existing category IDs and category_id references are never rewritten.
 --
--- It has never been run on a real MySQL server; only its INSERT is tested (in
--- SQLite).  Try it first on a restored copy of the database.
+-- EG's live database already has it.  Every org 3 file was also run twice, in
+-- order, on an empty MySQL 8.4 server (tests/test_eg_categorize.py runs the
+-- INSERTs in SQLite).  Anywhere else, try it first on a restored copy.
 --
 -- BEFORE
 --   1. Back up eg_adams_finance and EG's vendor-key file.
@@ -27,7 +28,7 @@
 --   running the file again finishes the rest.
 --
 -- AFTER
---   Exactly 12 rows with org_id = 3 and no name twice; every older row unchanged
+--   On a first run, exactly 12 rows with org_id = 3 and no name twice; every older row unchanged
 --   with org_id NULL; a second run adds nothing.
 --
 -- UNDO, in this order (stop the dashboard and EG's intake jobs first)
@@ -105,7 +106,12 @@ FROM (
 WHERE NOT EXISTS (
   SELECT 1 FROM eg_adams_finance.categories existing
   WHERE existing.org_id = 3 AND existing.name = seed.name
-);
+)
+-- 20270102_eg_awm_and_scorepro_income.sql renames "Income"; a later run of this file must not add it back.
+AND NOT (seed.name = 'Income' AND EXISTS (
+  SELECT 1 FROM eg_adams_finance.categories renamed
+  WHERE renamed.org_id = 3 AND renamed.name = 'AWM Income'
+));
 
 -- No UPDATE is intentional: older categories keep org_id NULL, so rows filed
 -- under them keep their IDs and labels, and none of them can be picked again.

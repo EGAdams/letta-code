@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "alerts": [
+    {
+      "id": "a",
+      "task_id": "t_1234567890abcdef",
+      "kind": "task_crashed",
+      "severity": "notice",
+      "title": "Star Trek Bridge: a task crashed",
+      "speech": "Bridge, inspect failed. Agent codex, host lab. Reason lease expired. Task ID ending abcdef.",
+      "spoken": "Full error task_id=t_1234567890abcdef adw_id=adw-123456789 n8n_execution_id=987654321",
+      "agent": "bridge",
+      "name": "Star Trek Bridge",
+      "needs_owner": "The repair agent cannot read the Bridge, so this is for the request's owner."
+    }
+  ],
+  "errors": []
+}

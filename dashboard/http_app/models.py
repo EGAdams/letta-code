@@ -10,6 +10,8 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from monitoring.agent_progress import redact
+
 # Terminal geometry bounds. A browser can send anything; a pty cannot.
 MIN_COLS, MAX_COLS, DEFAULT_COLS = 20, 500, 80
 MIN_ROWS, MAX_ROWS, DEFAULT_ROWS = 5, 200, 24
@@ -46,6 +48,11 @@ class StaticAsset(BaseModel):
         return cls(path=path, content_type=content_type)
 
 
+def safe_error(text: object) -> str:
+    """An error as a browser may read it: an exception can quote a URL, a header or a body that holds a credential."""
+    return redact(text, 2000)
+
+
 class ErrorResponse(BaseModel):
     """The `{"error": ...}` body every failed dashboard call returns.
 
@@ -61,7 +68,7 @@ class ErrorResponse(BaseModel):
     @field_validator('error', mode='before')
     @classmethod
     def _coerce_to_text(cls, v: object) -> str:
-        return v if isinstance(v, str) else str(v)
+        return safe_error(v if isinstance(v, str) else str(v))
 
 
 class TerminalGeometry(BaseModel):
