@@ -373,6 +373,18 @@ def test_the_dialog_offers_the_twelve_seeded_categories_and_a_second_run_adds_no
     assert [r["org_id"] for r in old] == [None, None, None]
 
 
+def test_gym_membership_is_offered_just_before_personal_and_a_second_run_adds_none(seeded):
+    from pathlib import Path
+    path = Path(eg_categorize.__file__).parents[1] / "migrations" / "20270102_eg_gym_membership_category.sql"
+    insert = path.read_text(encoding="utf-8")
+    seeded.db.execute(insert)
+    seeded.db.execute(insert)
+    at = SEEDED.index("Personal")
+    choices = eg_categorize.palette(seeded.taxonomy)
+    assert [c.name for c in choices] == [*SEEDED[:at], "Gym Membership", *SEEDED[at:], "Uncategorized"]
+    assert len({c.bg for c in choices}) == len(choices), "every square has its own color"
+
+
 def test_a_pick_is_always_written_as_egs_own_and_an_old_category_is_refused(seeded):
     own = seeded.db.execute("SELECT id FROM categories WHERE org_id = 3 AND name = 'Personal'").fetchone()["id"]
     conn = FakeConnection([[TXN], []])
