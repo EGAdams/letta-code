@@ -14,6 +14,8 @@ A pick does three things, in this order:
        expense is touched and the answer says why;
     3. EG's vendor-key yaml (a file of its own, never ROL's vendor_category.yaml),
        when a category was picked and a vendor key given.
+A statement debit that is stored only as an expense has no bank row: it is named
+by ``expense_id`` instead, and the pick files that one expense (then 3).
 1 and 2 commit together or not at all. 3 is a separate file: a failure there is
 reported as a warning beside a committed category, never as a lost one.
 
@@ -25,7 +27,7 @@ import re
 from decimal import Decimal
 from typing import Any, Callable, Optional, Protocol, Sequence
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .eg_books import EG_ORG_ID, IConnection
 
@@ -80,14 +82,21 @@ class CategoryChoice(BaseModel):
 
 class SetCategoryRequest(BaseModel):
     org_id: int = Field(default=EG_ORG_ID, frozen=True)
-    transaction_id: int = Field(gt=0)
+    transaction_id: Optional[int] = Field(default=None, gt=0)
+    expense_id: Optional[int] = Field(default=None, gt=0)
     reporting_category: str = Field(min_length=1, max_length=200)
     vendor_key: str = Field(default="", max_length=80)
+
+    @model_validator(mode="after")
+    def _names_one_row(self) -> "SetCategoryRequest":
+        if (self.transaction_id is None) == (self.expense_id is None):
+            raise ValueError("name one row: a transaction_id or an expense_id")
+        return self
 
 
 class SetCategoryResult(BaseModel):
     ok: bool
-    transaction_id: int
+    transaction_id: Optional[int]
     category_id: Optional[int]
     category: str
     cls: str
@@ -188,17 +197,12 @@ class EgCategorizer:
             if current_db != self._database:
                 raise PermissionError(f"connected to {current_db}, not EG's books ({self._database})")
             cur.execute("START TRANSACTION")
-            cur.execute(
-                "SELECT id, transaction_date, amount, description FROM transactions"
-                " WHERE id = %s AND org_id = %s FOR UPDATE",
-                (request.transaction_id, self._org_id))
-            rows = list(cur.fetchall() or [])
-            if not rows:
-                raise LookupError(f"no bank row {request.transaction_id} in EG's books")
-            txn = rows[0]
-            cur.execute("UPDATE transactions SET category_id = %s WHERE id = %s AND org_id = %s",
-                        (category_id, request.transaction_id, self._org_id))
-            expense_id, expense_note = self._update_expense(cur, txn, category_id)
+            if request.transaction_id is not None:
+                description, expense_id, expense_note = self._file_bank_row(
+                    cur, request.transaction_id, category_id)
+            else:
+                description, expense_id, expense_note = self._file_expense(
+                    cur, request.expense_id, category_id)
             conn.commit()
         except Exception:
             try:
@@ -215,7 +219,7 @@ class EgCategorizer:
             vendor_note = "no vendor key given, so none was saved"
         else:
             try:
-                self._vendor_book.save(vendor_key, category_id, str(txn.get("description") or ""))
+                self._vendor_book.save(vendor_key, category_id, description)
                 vendor_saved, vendor_note = True, f"{vendor_key} saved under this category"
             except Exception as exc:  # the category is committed; say the yaml wasn't
                 vendor_note = f"category saved, but the vendor key was not: {exc}"
@@ -225,6 +229,34 @@ class EgCategorizer:
             category=style.name, cls=style.cls, bg=style.bg, fg=style.fg,
             expense_id=expense_id, expense_note=expense_note,
             vendor_key=vendor_key, vendor_saved=vendor_saved, vendor_note=vendor_note)
+
+    def _file_bank_row(self, cur: Any, transaction_id: int,
+                       category_id: Optional[int]) -> tuple[str, Optional[int], str]:
+        cur.execute(
+            "SELECT id, transaction_date, amount, description FROM transactions"
+            " WHERE id = %s AND org_id = %s FOR UPDATE",
+            (transaction_id, self._org_id))
+        rows = list(cur.fetchall() or [])
+        if not rows:
+            raise LookupError(f"no bank row {transaction_id} in EG's books")
+        cur.execute("UPDATE transactions SET category_id = %s WHERE id = %s AND org_id = %s",
+                    (category_id, transaction_id, self._org_id))
+        expense_id, note = self._update_expense(cur, rows[0], category_id)
+        return str(rows[0].get("description") or ""), expense_id, note
+
+    def _file_expense(self, cur: Any, expense_id: int,
+                      category_id: Optional[int]) -> tuple[str, Optional[int], str]:
+        """A statement debit kept only as an expense: that one row, by its own id."""
+        cur.execute(
+            "SELECT id, description FROM expenses WHERE id = %s AND org_id = %s"
+            " AND COALESCE(expense_role, '') NOT IN ('PARENT', 'LINE_ITEM') FOR UPDATE",
+            (expense_id, self._org_id))
+        rows = list(cur.fetchall() or [])
+        if not rows:
+            raise LookupError(f"no expense {expense_id} in EG's books")
+        cur.execute("UPDATE expenses SET category_id = %s WHERE id = %s AND org_id = %s",
+                    (category_id, expense_id, self._org_id))
+        return str(rows[0].get("description") or ""), expense_id, f"expense {expense_id} filed"
 
     def _update_expense(self, cur: Any, txn: dict, category_id: Optional[int]) -> tuple[Optional[int], str]:
         amount = abs(Decimal(str(txn.get("amount") or 0)))

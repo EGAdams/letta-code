@@ -164,3 +164,40 @@ def test_january_reader_rejects_rol_before_connecting(org_id):
 
     with pytest.raises(PermissionError, match="scoped to org 3"):
         eg_books.EgBooksReader(connect, "eg_adams_finance", org_id).month("2025-01")
+
+
+STATEMENT = "/archive/chase_0000_january_05__february_04.pdf"
+DEBITS = [
+    {"id": 71, "expense_date": date(2025, 2, 3), "description": "GYM", "amount": Decimal("20.00"),
+     "category_id": None, "category": None, "source_file": STATEMENT},
+    {"id": 72, "expense_date": date(2025, 2, 3), "description": "LUNCH", "amount": Decimal("9.00"),
+     "category_id": None, "category": None, "source_file": "/receipts/lunch.pdf"}]
+
+
+def statement_reader(answers):
+    from finance.eg_bank_attribution import MappedBankAttribution
+    books, log, _ = reader(answers)
+    books._statement_bank = MappedBankAttribution({"0000": "Chase"}).bank_for
+    return books, log
+
+
+def test_a_statement_debit_kept_only_as_an_expense_is_shown_as_a_bank_row():
+    books, log = statement_reader([[], [
+        {"id": 5, "transaction_date": date(2025, 2, 7), "description": "PAY", "transaction_type": "CREDIT",
+         "account_number": "0000", "amount": Decimal("50.00")}], DEBITS])
+
+    month = books.month("2025-02")
+
+    assert [(t.id, t.expense_id, t.amount, t.type, t.bank) for t in month.transactions] == [
+        (None, 71, "-20.00", "DEBIT", "Chase"), (5, None, "50.00", "CREDIT", "")]
+    assert (month.debit_total, month.credit_total) == ("-20.00", "50.00")
+    sql, params = log[-1]
+    assert "NOT EXISTS" in sql  # one that also has a bank row is shown once
+    assert params == (3, date(2025, 2, 1), date(2025, 2, 28))
+
+
+def test_the_months_list_counts_statement_debits_too():
+    books, _ = statement_reader([
+        [{"ym": "2025-02", "n": 2, "total": Decimal("29.00")}], [], DEBITS])
+    february = books.months().years[0].months[0]
+    assert (february.transaction_count, february.debit_total, february.credit_total) == (1, "-20.00", "0.00")

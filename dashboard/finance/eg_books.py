@@ -14,6 +14,11 @@ Two GET routes use it (http_app/get_routes.py):
     /api/eg-finance/months              years, and each month's counts and totals
     /api/eg-finance/month?month=YYYY-MM that month's expenses and bank transactions
 
+An imported bank statement files its deposits in ``transactions`` but its debits
+only in ``expenses``. Given a way to tell which bank a statement file belongs to,
+the reader shows those debits as bank rows too: no ``id``, an ``expense_id``, and
+a negative amount. One that also has a row in ``transactions`` is shown once.
+
 Writing a category is finance/eg_categorize.py's job, not this reader's.
 """
 from __future__ import annotations
@@ -94,7 +99,9 @@ class ExpenseRow(BaseModel):
 
 
 class TransactionRow(BaseModel):
-    id: int
+    # None for a statement debit that is stored only as an expense; expense_id names it.
+    id: Optional[int] = None
+    expense_id: Optional[int] = None
     date: str
     description: str
     type: str
@@ -184,10 +191,12 @@ def _source_file(value: Any) -> str:
 class EgBooksReader:
     """Reads one org's own books through an injected connection factory."""
 
-    def __init__(self, connect: Callable[[], IConnection], database: str, org_id: int = EG_ORG_ID):
+    def __init__(self, connect: Callable[[], IConnection], database: str, org_id: int = EG_ORG_ID,
+                 statement_bank: Optional[Callable[[str], str]] = None):
         self._connect = connect
         self._database = database
         self._org_id = validate_eg_org_id(org_id)
+        self._statement_bank = statement_bank
 
     def _select(self, sql: str, params: tuple = ()) -> list[dict]:
         if not sql.lstrip().upper().startswith("SELECT") or ";" in sql:
@@ -200,6 +209,38 @@ class EgBooksReader:
             return list(cur.fetchall() or [])
         finally:
             conn.close()
+
+    def _statement_debits(self, first: Optional[date] = None,
+                          last: Optional[date] = None) -> list[TransactionRow]:
+        """Debits from EG's bank statements that have no row in ``transactions``."""
+        if self._statement_bank is None:
+            return []
+        span, params = ("", (self._org_id,)) if first is None else (
+            " AND e.expense_date BETWEEN %s AND %s", (self._org_id, first, last))
+        rows = self._select(
+            "SELECT e.id, e.expense_date, e.description, e.amount, e.category_id, e.source_file,"
+            " c.name AS category"
+            " FROM expenses e LEFT JOIN categories c ON c.id = e.category_id"
+            " WHERE e.org_id = %s AND e.expense_date IS NOT NULL AND e.source_file IS NOT NULL"
+            " AND COALESCE(e.expense_role, '') NOT IN ('PARENT', 'LINE_ITEM')" + span +
+            " AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.org_id = e.org_id"
+            " AND t.transaction_date = e.expense_date AND t.amount = -e.amount"
+            " AND t.description = e.description)"
+            " ORDER BY e.expense_date, e.id", params)
+        debits = []
+        for r in rows:
+            source_file = str(r.get("source_file") or "")
+            bank = self._statement_bank(source_file)
+            if not bank:
+                continue  # a receipt, or an account EG has not named
+            debits.append(TransactionRow(
+                expense_id=int(r["id"]), date=_day(r.get("expense_date")),
+                description=str(r.get("description") or ""), type="DEBIT",
+                category=str(r.get("category") or ""), account="",
+                amount=_money(-Decimal(str(r.get("amount") or 0))),
+                category_id=(int(r["category_id"]) if r.get("category_id") is not None else None),
+                bank=bank, source_file=source_file))
+        return debits
 
     def months(self) -> BooksIndex:
         expenses = self._select(
@@ -214,7 +255,11 @@ class EgBooksReader:
             " FROM transactions WHERE org_id = %s AND transaction_date IS NOT NULL GROUP BY ym",
             (self._org_id,))
         by_expense = {row["ym"]: row for row in expenses}
-        by_transaction = {row["ym"]: row for row in transactions}
+        by_transaction = {row["ym"]: dict(row) for row in transactions}
+        for debit in self._statement_debits():
+            row = by_transaction.setdefault(debit.date[:7], {"n": 0, "debits": 0, "credits": 0})
+            row["n"] += 1
+            row["debits"] = Decimal(str(row["debits"])) + Decimal(debit.amount)
         years: dict[int, list[MonthSummary]] = {}
         for key in sorted(set(by_expense) | set(by_transaction)):
             year, month = parse_month_key(key)
@@ -263,6 +308,7 @@ class EgBooksReader:
             category_id=(int(r["category_id"]) if r.get("category_id") is not None else None),
             source_file=_source_file(r.get("raw_data")))
             for r in transaction_rows]
+        transactions = sorted(transactions + self._statement_debits(first, last), key=lambda t: t.date)
         return MonthDetail(
             key=key, label=month_label(year, month), org_id=self._org_id, database=self._database,
             expenses=expenses, transactions=transactions,

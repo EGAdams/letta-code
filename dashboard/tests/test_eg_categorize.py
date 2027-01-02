@@ -425,3 +425,27 @@ def test_before_the_migration_the_month_page_works_and_the_dialog_says_what_is_m
     assert eg_books_service.month("2025-01")["transactions"][0]["category"] == "Personal"
     with pytest.raises(RuntimeError, match="run the category migration"):
         eg_books_service.categories()
+
+
+def test_a_statement_debit_is_filed_by_its_expense_id_and_no_bank_row_is_touched():
+    cat, conn, book = build([[{"id": 71, "description": "GYM"}]])
+    res = cat.set_category(SetCategoryRequest(
+        expense_id=71, reporting_category="Personal", vendor_key="gym"))
+    assert writes(conn) == [
+        ("UPDATE expenses SET category_id = %s WHERE id = %s AND org_id = %s", (3, 71, 3))]
+    assert conn.log[2][1] == (71, 3) and conn.committed
+    assert res.transaction_id is None and res.expense_id == 71
+    assert book.saved == [("gym", 3, "GYM")]
+
+
+def test_an_expense_outside_egs_org_is_not_found():
+    cat, conn, _ = build([[]])
+    with pytest.raises(LookupError):
+        cat.set_category(SetCategoryRequest(expense_id=71, reporting_category="Personal"))
+    assert conn.rolled_back and writes(conn) == []
+
+
+@pytest.mark.parametrize("ids", [{}, {"transaction_id": 1, "expense_id": 2}])
+def test_a_pick_names_exactly_one_row(ids):
+    with pytest.raises(ValidationError):
+        SetCategoryRequest(reporting_category="Personal", **ids)

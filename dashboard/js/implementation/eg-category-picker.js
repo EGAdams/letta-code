@@ -115,7 +115,10 @@ export class EgCategoryPicker {
     let res;
     try {
       res = await this._http.postJSON(this._endpoint, {
-        transaction_id: row.id,
+        // A statement debit kept only as an expense has no bank row id.
+        ...(row.id == null
+          ? { expense_id: row.expense_id }
+          : { transaction_id: row.id }),
         reporting_category: category.name,
         vendor_key: category.name === UNCATEGORIZED.name ? "" : vendorKey,
       });

@@ -399,7 +399,7 @@ export class EgFinanceController {
     const clickable = Boolean(this._picker) && !this._categoriesError;
     for (const t of transactions) {
       const tr = this._el("tr");
-      tr.dataset.transactionId = String(t.id);
+      tr.dataset.transactionId = String(t.id ?? "");
       tr.dataset.vendorKey = t.suggested_vendor_key || "";
       if (clickable) tr.title = "Click row to open category picker";
       tr.appendChild(this._el("td", t.description));

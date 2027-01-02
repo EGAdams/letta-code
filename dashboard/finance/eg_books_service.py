@@ -50,7 +50,8 @@ def _connector(autocommit: bool):
 
 def build_reader() -> eg_books.EgBooksReader:
     connect, database = _connector(autocommit=True)
-    return eg_books.EgBooksReader(connect, database)
+    attribution = load_bank_attribution(BANK_ACCOUNTS_PATH)
+    return eg_books.EgBooksReader(connect, database, statement_bank=attribution.bank_for)
 
 
 def build_taxonomy():
@@ -134,7 +135,7 @@ def month(month_key: str, org_id=eg_books.EG_ORG_ID) -> dict:
     book = build_vendor_book()
     attribution = load_bank_attribution(BANK_ACCOUNTS_PATH)
     for row in detail.transactions:
-        row.bank = attribution.bank_for(row.source_file)
+        row.bank = row.bank or attribution.bank_for(row.source_file)
         style = eg_categorize.style_of(taxonomy, row.category_id)
         row.category, row.cls, row.bg, row.fg = style.name, style.cls, style.bg, style.fg
         try:

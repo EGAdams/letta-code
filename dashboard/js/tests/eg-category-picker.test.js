@@ -167,6 +167,25 @@ describe("EgCategoryPicker", () => {
     expect(target).toContain("-$13.69");
   });
 
+  test("a statement debit that is only an expense posts its expense id", async () => {
+    const ctx = setup();
+    const row = {
+      id: null,
+      expense_id: 77,
+      date: "2025-02-04",
+      amount: "-12.00",
+      description: "MADE UP DEBIT",
+      vendor: "",
+      suggested_vendor_key: "",
+    };
+    await ctx.controller.open();
+    ctx.picker.open(row, null);
+    await ctx.picker.pick(CATEGORIES.categories[0]);
+
+    expect(ctx.posted[0].body.expense_id).toBe(77);
+    expect("transaction_id" in ctx.posted[0].body).toBe(false);
+  });
+
   test("a pick posts only to EG's endpoint, repaints the row and closes", async () => {
     const ctx = setup();
     const tr = await openRow(ctx);
