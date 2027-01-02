@@ -35,7 +35,7 @@ UNKNOWN_MACHINE = 'unknown computer'
 SUPERVISED_MACHINES = {'SQMC': 'SQMC', 'BATI': 'BATI', 'R46': 'R46', 'DAD': "Dad's computer"}
 #: Registry entries that are clients or plumbing, not agents that run assignments.
 NOT_AGENTS = {'request-supervisor', 'claude-code', 'toyota-bridge', 'sydney-bridge', 'chatgpt-bridge',
-              'dad-chatgpt-bridge', 'post-office'}
+              'dad-chatgpt-bridge', 'dad-chatgpt', 'post-office'}
 #: Phases that only say where a task is. Any other phase carries what the agent did.
 LIFECYCLE = {'sent', 'queued', 'claimed', 'executing', 'running', 'executed', 'succeeded', 'failed', 'replied',
              'cancelled', 'timed_out', 'retried', 'woken', 'completed'}

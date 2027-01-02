@@ -151,6 +151,14 @@ def test_a_long_id_is_named_whole(tmp_path, monkeypatch):
     assert f'adw_id={long_id}' in json.dumps(card)
 
 
+def test_an_odd_task_id_is_held_to_the_same_limit_as_the_other_ids():
+    def card(task_id):
+        return GatewayAlertSource._card(dict(alert_id='a', kind='task_failed', task_id=task_id, problem='p'))
+    assert 'task_id=t_123456' in card('t_123456')['spoken']
+    for odd in ('x' * 129, 't_1 and more words', 't_1\nsecond line', ['t_1']):
+        assert 'task_id=' not in card(odd)['spoken'], odd
+
+
 def test_what_the_page_is_given_is_what_the_browser_test_speaks(tmp_path, monkeypatch):
     """js/tests/receptionist-failure-alert.test.js polls this same file, so the two halves cannot drift apart."""
     import receptionist_alerts

@@ -248,10 +248,11 @@ class GatewayAlertSource:
         diagnostic, prompt_text = _shown(alert, details, requests or {})
         if alert.get('kind') in ('task_failed', 'task_rejected', 'task_crashed', 'device_task_failed'):
             speech = _failure_speech(alert, details)
-            ids = [f'{key}={details[key]}' for key in ('adw_id', 'n8n_id', 'n8n_execution_id')
-                   if re.fullmatch(r'[\w.:-]{1,128}', str(details.get(key) or ''))]
-            if alert.get('task_id') and str(alert['task_id']) not in diagnostic:
-                ids.insert(0, f"task_id={alert['task_id']}")
+            named = {'task_id': alert.get('task_id'),
+                     **{key: details.get(key) for key in ('adw_id', 'n8n_id', 'n8n_execution_id')}}
+            ids = [f'{key}={value}' for key, value in named.items()
+                   if re.fullmatch(r'[\w.:-]{1,128}', str(value or ''))
+                   and not (key == 'task_id' and str(value) in diagnostic)]
             if ids:
                 diagnostic += ' ' + ' '.join(ids)
                 prompt_text += ' ' + ' '.join(ids)

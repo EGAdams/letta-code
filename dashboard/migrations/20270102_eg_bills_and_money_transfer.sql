@@ -12,6 +12,10 @@
 -- UNDO: refile every transaction and expense under the four new ids, take them
 -- out of EG's vendor-key file, delete those rows, then set is_active and
 -- is_selectable back to 1 on Housing/Utilities.
+-- One run at a time: a second run waits 10 seconds for the first, then stops here with
+-- error 1242, before it changes anything.  The lock goes when the session ends.
+SELECT IF(GET_LOCK('eg_adams_categories', 10) = 1, 'yes', (SELECT 1 UNION ALL SELECT 2)) AS only_run;
+
 UPDATE eg_adams_finance.categories
 SET is_active = 0, is_selectable = 0
 WHERE org_id = 3 AND name = 'Housing/Utilities';

@@ -10,6 +10,10 @@
 -- UNDO: refile every transaction and expense under ScorePro Income, take its id
 -- out of EG's vendor-key file, delete that row, then set the AWM Income row's
 -- name and report_label back to 'Income' and its css_class to 'cat-eg-income'.
+-- One run at a time: a second run waits 10 seconds for the first, then stops here with
+-- error 1242, before it changes anything.  The lock goes when the session ends.
+SELECT IF(GET_LOCK('eg_adams_categories', 10) = 1, 'yes', (SELECT 1 UNION ALL SELECT 2)) AS only_run;
+
 UPDATE eg_adams_finance.categories
 SET name = 'AWM Income', report_label = 'AWM Income', css_class = 'cat-eg-awm-income'
 WHERE org_id = 3 AND name = 'Income';

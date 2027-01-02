@@ -23,7 +23,8 @@
 --   and every later query on it waits behind them.  Stop the dashboard and EG's
 --   intake jobs first.  This session gives up after 10 seconds (the server's
 --   default is a year); find who holds the lock and run the file again.
---   One run at a time: nothing stops two runs at once from seeding twice.
+--   Run it with mysql and without --force, so that a second run at the same
+--   moment stops at the lock below and seeds nothing.
 --   DDL commits by itself, so a failure part way leaves the earlier steps done;
 --   running the file again finishes the rest.
 --
@@ -45,6 +46,10 @@
 --   5. ALTER TABLE categories DROP COLUMN org_id;
 SET SESSION lock_wait_timeout = 10;
 USE eg_adams_finance;
+
+-- One run at a time: a second run waits 10 seconds for the first, then stops here with
+-- error 1242, before it changes anything.  The lock goes when the session ends.
+SELECT IF(GET_LOCK('eg_adams_categories', 10) = 1, 'yes', (SELECT 1 UNION ALL SELECT 2)) AS only_run;
 
 -- Operator-visible preflight.  The USE above makes the DDL target explicit;
 -- this result should be recorded with the migration run evidence.

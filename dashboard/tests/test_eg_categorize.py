@@ -318,6 +318,13 @@ SEEDED = ["Groceries", "Restaurants/Food", "Gas/Fuel", "Auto/Transportation", "H
           "Business Supplies/Equipment", "Personal", "Income"]
 
 
+def _statements(name):
+    """A migration's own changes, one by one: SQLite has no server lock to take."""
+    from pathlib import Path
+    text = (Path(eg_categorize.__file__).parents[1] / "migrations" / name).read_text(encoding="utf-8")
+    return [part for part in text.split(";\n\n") if "GET_LOCK" not in part]
+
+
 @pytest.fixture
 def seeded():
     """EG's table after the migration's own INSERT, run in SQLite (its ALTER and CREATE INDEX are MySQL's).
@@ -374,11 +381,9 @@ def test_the_dialog_offers_the_twelve_seeded_categories_and_a_second_run_adds_no
 
 
 def test_added_categories_are_offered_just_before_personal_and_a_second_run_adds_none(seeded):
-    from pathlib import Path
-    folder = Path(eg_categorize.__file__).parents[1] / "migrations"
     for name in ("20270102_eg_gym_membership_category.sql", "20270102_eg_tithes_and_offering_category.sql",
                  "20270102_eg_liquid_cash_category.sql", "20270102_eg_medical_expense_category.sql"):
-        insert = (folder / name).read_text(encoding="utf-8")
+        insert, = _statements(name)
         seeded.db.execute(insert)
         seeded.db.execute(insert)
     at = SEEDED.index("Personal")
@@ -389,11 +394,9 @@ def test_added_categories_are_offered_just_before_personal_and_a_second_run_adds
 
 
 def test_income_is_split_by_payer_and_what_was_filed_under_it_stays_with_awm(seeded):
-    from pathlib import Path
-    path = Path(eg_categorize.__file__).parents[1] / "migrations" / "20270102_eg_awm_and_scorepro_income.sql"
     was = seeded.db.execute("SELECT id FROM categories WHERE org_id = 3 AND name = 'Income'").fetchone()["id"]
     for _ in range(2):
-        for statement in path.read_text(encoding="utf-8").split(";\n\n"):
+        for statement in _statements("20270102_eg_awm_and_scorepro_income.sql"):
             seeded.db.execute(statement)
     choices = eg_categorize.palette(seeded.taxonomy)
     assert [c.name for c in choices] == [*SEEDED[:-1], "AWM Income", "ScorePro Income", "Uncategorized"]
@@ -404,7 +407,7 @@ def test_income_is_split_by_payer_and_what_was_filed_under_it_stays_with_awm(see
 def test_running_the_first_file_again_after_the_split_does_not_bring_income_back(seeded):
     from pathlib import Path
     folder = Path(eg_categorize.__file__).parents[1] / "migrations"
-    for statement in (folder / "20270102_eg_awm_and_scorepro_income.sql").read_text(encoding="utf-8").split(";\n\n"):
+    for statement in _statements("20270102_eg_awm_and_scorepro_income.sql"):
         seeded.db.execute(statement)
     before = [c.name for c in eg_categorize.palette(seeded.taxonomy)]
     code = "\n".join(line for line in (folder / MIGRATION).read_text(encoding="utf-8").splitlines()
@@ -415,12 +418,10 @@ def test_running_the_first_file_again_after_the_split_does_not_bring_income_back
 
 
 def test_three_bills_replace_housing_utilities_and_money_transfer_comes_last(seeded):
-    from pathlib import Path
-    path = Path(eg_categorize.__file__).parents[1] / "migrations" / "20270102_eg_bills_and_money_transfer.sql"
     if "excluded_from_nonprofit_totals" not in [r["name"] for r in seeded.db.execute("PRAGMA table_info(categories)")]:
         seeded.db.execute("ALTER TABLE categories ADD COLUMN excluded_from_nonprofit_totals INTEGER DEFAULT 0")
     for _ in range(2):
-        for statement in path.read_text(encoding="utf-8").split(";\n\n"):
+        for statement in _statements("20270102_eg_bills_and_money_transfer.sql"):
             seeded.db.execute(statement)
     at = SEEDED.index("Housing/Utilities")
     choices = eg_categorize.palette(seeded.taxonomy)
@@ -443,6 +444,16 @@ def test_a_pick_is_always_written_as_egs_own_and_an_old_category_is_refused(seed
     with pytest.raises(ValueError, match="not one of EG's categories"):
         refusing.set_category(request("Gifts"))
     assert eg_categorize.style_of(seeded.taxonomy, 218).name == "Gifts", "an old row keeps its label"
+
+
+def test_every_category_file_takes_the_one_run_lock_before_it_changes_anything():
+    from pathlib import Path
+    files = sorted((Path(eg_categorize.__file__).parents[1] / "migrations").glob("*_eg_*.sql"))
+    assert len(files) == 7
+    for file in files:
+        code = "\n".join(x for x in file.read_text(encoding="utf-8").splitlines() if not x.startswith("--"))
+        changes = [code.index(word) for word in ("INSERT", "UPDATE", "PREPARE") if word in code]
+        assert code.index("GET_LOCK('eg_adams_categories', 10)") < min(changes), file.name
 
 
 def test_the_migration_gives_up_on_a_lock_and_says_how_to_undo_it():
