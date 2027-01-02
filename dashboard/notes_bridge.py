@@ -49,6 +49,7 @@ import notes_docx_export
 import notes_email_draft
 import notes_highlights
 import notes_review_marks
+from http_app.models import safe_error
 from scan_jobs import composition
 from scan_jobs.auth import AuthError
 from voice import note_repository
@@ -314,4 +315,4 @@ def dispatch(method: str, path: str, headers: dict[str, str], client_ip: str,
         return _json(404, {"error": "note_not_found"})
     except (OSError, ValueError) as exc:
         log("error", filename=filename, detail=type(exc).__name__)
-        return _json(400, {"error": str(exc)})
+        return _json(400, {"error": safe_error(exc)})

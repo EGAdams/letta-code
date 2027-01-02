@@ -698,10 +698,8 @@ class GetRoutesMixin:
                 body = srv.build_receipt_only_report_html(month_key)
             except Exception as e:
                 from html import escape as _esc
-                import traceback as tb
-                body = ('<!doctype html><meta charset="utf-8"><body><pre>'
-                        'DEBUG: Receipt Only endpoint is being executed\n'
-                        + _esc(tb.format_exc()) + '</pre></body></html>')
+                body = ('<!doctype html><meta charset="utf-8"><body>'
+                        '<pre>Receipt Only build error: %s</pre>' % _esc(safe_error(e)))
             data = body.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
