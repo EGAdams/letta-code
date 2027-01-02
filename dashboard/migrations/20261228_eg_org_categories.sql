@@ -10,6 +10,10 @@
 -- EG's live database already has it.  Every org 3 file was also run twice, in
 -- order, on an empty MySQL 8.4 server (tests/test_eg_categorize.py runs the
 -- INSERTs in SQLite).  Anywhere else, try it first on a restored copy.
+-- Also tried on a throwaway MySQL 8.4.13 (2027-01-02, made-up rows): stopped after
+-- each step and between every pair of files, then run again, it ends in the same
+-- 21 rows; an error inside the INSERT leaves no seed behind; and the undo below
+-- gives back the exact old table, after which the files run again cleanly.
 --
 -- BEFORE
 --   1. Back up eg_adams_finance and EG's vendor-key file.
